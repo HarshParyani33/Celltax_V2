@@ -32,6 +32,7 @@ export interface WitnessData {
   shortName: string;
   relationship: string;
   modelUrl: string;
+  spriteUrl?: string;
   accentColor: string;
   jacketColorName: string;
   accessoryLabel: string;
