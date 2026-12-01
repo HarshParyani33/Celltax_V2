@@ -3,7 +3,7 @@ import http from 'http';
 import fs from 'fs';
 import path from 'path';
 
-console.log('--- STARTING 3D CHARACTER PROTOTYPE VERIFICATION ---');
+console.log('--- STARTING COMPLETE 3D ADVENTURE END-TO-END VERIFICATION ---');
 
 function findBrowserPath() {
   const envCandidates = [
@@ -43,7 +43,7 @@ function findBrowserPath() {
 
 const BROWSER_PATH = findBrowserPath();
 const USER_DATA_DIR = path.resolve('temp_chrome_3d_test_dir');
-const DEBUG_PORT = 9338;
+const DEBUG_PORT = 9339;
 
 let chromeProc = null;
 let ws = null;
@@ -76,6 +76,25 @@ async function evalInBrowser(expr) {
     throw new Error('Browser eval error: ' + JSON.stringify(res.exceptionDetails));
   }
   return res.result?.value;
+}
+
+async function clickButtonContaining(text) {
+  const clicked = await evalInBrowser(`(() => {
+    const btns = Array.from(document.querySelectorAll('button'));
+    const match = btns.find(b => b.textContent && b.textContent.includes(${JSON.stringify(text)}));
+    if (match) { match.click(); return true; }
+    return false;
+  })()`);
+  if (!clicked) {
+    throw new Error(`Could not find button containing: ${text}`);
+  }
+}
+
+async function saveShot(filename) {
+  const res = await cdpSend('Page.captureScreenshot', { format: 'png' });
+  const outPath = path.resolve('view', filename);
+  fs.writeFileSync(outPath, Buffer.from(res.data, 'base64'));
+  console.log(`  -> Captured ${filename}`);
 }
 
 async function getDebuggerUrl() {
@@ -113,8 +132,7 @@ async function runVerification() {
     ]);
 
     const wsUrl = await getDebuggerUrl();
-    const WSClass = globalThis.WebSocket;
-    ws = new WSClass(wsUrl);
+    ws = new WebSocket(wsUrl);
     await new Promise((resolve) => ws.onopen = resolve);
 
     ws.onmessage = (event) => {
@@ -134,11 +152,8 @@ async function runVerification() {
         const url = msg.params.response?.url || '';
         const status = msg.params.response?.status;
         if (url.includes('.glb')) {
-          if (status >= 200 && status < 400) {
-            loadedModels.add(url.split('/').pop());
-          } else {
-            failedRequests.push(`${url} returned HTTP ${status}`);
-          }
+          if (status >= 200 && status < 400) loadedModels.add(url.split('/').pop());
+          else failedRequests.push(`${url} HTTP ${status}`);
         }
       }
     };
@@ -147,113 +162,187 @@ async function runVerification() {
     await cdpSend('Page.enable');
     await cdpSend('Network.enable');
 
-    console.log('2. Navigating to http://localhost:5173/game...');
+    console.log('2. Opening /game cleanly (clearing prior state)...');
     await cdpSend('Page.navigate', { url: 'http://localhost:5173/game' });
-    await wait(2500);
+    await wait(1600);
+    await evalInBrowser(`window.localStorage.removeItem('celltax_3d_adventure_progression_v1')`);
+    await cdpSend('Page.reload');
+    await wait(2600);
 
-    // Verify Canvas
-    console.log('3. Verifying WebGL Canvas rendering...');
-    const hasCanvas = await evalInBrowser(`Boolean(document.querySelector('canvas'))`);
-    if (!hasCanvas) throw new Error('No <canvas> found on /game route');
-    console.log('  -> Canvas is present in DOM');
-
-    // Wait for GLB models to load
-    console.log('4. Waiting for 3D GLTF models to load over network...');
-    for (let i = 0; i < 40; i++) {
+    for (let i = 0; i < 30; i++) {
       if (loadedModels.size >= 9) break;
-      await wait(250);
+      await wait(200);
     }
-    console.log(`  -> Successfully loaded ${loadedModels.size}/9 GLB models:`, Array.from(loadedModels));
+    console.log(`  -> Loaded ${loadedModels.size}/9 GLB models`);
+    if (loadedModels.size < 9) throw new Error('Not all 9 GLBs loaded');
+    if (failedRequests.length > 0) throw new Error('Failed GLB requests: ' + failedRequests.join(', '));
 
-    if (loadedModels.size < 9) {
-      console.warn('  -> Warning: Some models still loading. Models loaded so far:', Array.from(loadedModels));
-    }
-    if (failedRequests.length > 0) {
-      throw new Error('Failed model network requests: ' + failedRequests.join(', '));
-    }
+    console.log('3. Starting investigation from Intro briefing...');
+    await clickButtonContaining('BEGIN INVESTIGATION');
+    await wait(700);
+    await saveShot('12_3d_investigation_room.png');
 
-    // Verify UI overlay elements
-    console.log('5. Verifying HUD and Controls UI...');
-    const hasControls = await evalInBrowser(`document.body.innerText.includes("ADVENTURE CONTROLS")`);
-    const hasRosterBtn = await evalInBrowser(`Boolean(Array.from(document.querySelectorAll('button')).find(b => b.textContent.includes('CHARACTER ROSTER')))`);
-    console.log('  -> HUD visible:', hasControls, 'Roster button:', hasRosterBtn);
-
-    // Test Opening Character Roster
-    console.log('6. Testing Character Roster Drawer...');
-    await evalInBrowser(`(() => {
-      const btn = Array.from(document.querySelectorAll('button')).find(b => b.textContent.includes('CHARACTER ROSTER'));
-      if (btn) btn.click();
-    })()`);
-    await wait(400);
-
-    const hasRosterContent = await evalInBrowser(`document.body.innerText.includes("PLAYER INVESTIGATOR") && document.body.innerText.includes("WITNESS 08")`);
-    if (!hasRosterContent) throw new Error('Character roster did not display all characters');
-    console.log('  -> Character roster shows all 9 character models with details');
-
-    // Close Roster
-    await evalInBrowser(`(() => {
-      const closeBtn = document.querySelector('button[aria-label="Close"]') || Array.from(document.querySelectorAll('button')).find(b => b.textContent.includes('CHARACTER ROSTER'));
-      if (closeBtn) closeBtn.click();
-    })()`);
-    await wait(300);
-
-    // Test Movement via WASD key simulation
-    console.log('7. Simulating WASD movement & running...');
+    console.log('4. Testing real WASD + Shift movement & wall collision...');
+    const startDebug = await evalInBrowser(`window.__ADVENTURE_DEBUG__`);
+    console.log('  -> Start pos:', startDebug);
     await evalInBrowser(`(() => {
       window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyW', bubbles: true }));
       window.dispatchEvent(new KeyboardEvent('keydown', { code: 'ShiftLeft', bubbles: true }));
     })()`);
-    await wait(800);
+    await wait(750);
+    const midDebug = await evalInBrowser(`window.__ADVENTURE_DEBUG__`);
     await evalInBrowser(`(() => {
       window.dispatchEvent(new KeyboardEvent('keyup', { code: 'KeyW', bubbles: true }));
       window.dispatchEvent(new KeyboardEvent('keyup', { code: 'ShiftLeft', bubbles: true }));
     })()`);
     await wait(300);
-    console.log('  -> WASD keys simulated with run cycle');
+    console.log('  -> Post-move pos:', midDebug);
+    if (!midDebug || midDebug.z >= startDebug.z - 0.5) {
+      throw new Error(`Player failed to move forward visually! start=${JSON.stringify(startDebug)}, after=${JSON.stringify(midDebug)}`);
+    }
 
-    // Test Inspecting Witness
-    console.log('8. Testing Witness dialogue inspection modal...');
-    await evalInBrowser(`(() => {
-      const witnessBtn = Array.from(document.querySelectorAll('button')).find(b => b.textContent.includes('WITNESS 01') || b.textContent.includes('WITNESS 03'));
-      if (witnessBtn) witnessBtn.click();
-    })()`);
+    console.log('5. Testing Area A: Witness Desk & interviewing witnesses...');
+    await clickButtonContaining('DESK');
+    await wait(500);
+    for (let w = 1; w <= 8; w++) {
+      if (w === 1) {
+        await clickButtonContaining('OPEN FOLDER');
+      } else {
+        await evalInBrowser(`(() => {
+          const btn = Array.from(document.querySelectorAll('button')).find(b => b.textContent.trim() === String(${w}));
+          if (btn) btn.click();
+        })()`);
+      }
+      await wait(250);
+      if (w === 7) {
+        await saveShot('13_3d_witness_dialogue.png');
+      }
+    }
+    await clickButtonContaining('RETURN TO ROOM');
     await wait(500);
 
-    const hasDossier = await evalInBrowser(`document.body.innerText.includes("DOSSIER") || document.body.innerText.includes("RESUME EXPLORING")`);
-    if (!hasDossier) {
-      console.log('  -> Clicking from list...');
-      await evalInBrowser(`(() => {
-        const rosterItem = Array.from(document.querySelectorAll('div')).find(d => d.textContent.includes('Witness 01'));
-        if (rosterItem) rosterItem.click();
-      })()`);
-      await wait(500);
+    console.log('6. Testing Area B: Physical Scrapbook & turning all 8 pages...');
+    await clickButtonContaining('SCRAPBOOK');
+    await wait(600);
+    await saveShot('14_3d_scrapbook.png');
+    for (let p = 0; p < 7; p++) {
+      await clickButtonContaining('NEXT PAGE');
+      await wait(520);
     }
-    console.log('  -> Witness inspection modal and dialogue verified');
+    await clickButtonContaining('CLOSE BOOK');
+    await wait(500);
 
-    // Close dialogue
+    console.log('7. Testing Area C: Interactive Evidence Board Puzzle...');
+    await clickButtonContaining('BOARD');
+    await wait(500);
+
+    // Connect an incorrect pair first to test gentle feedback
     await evalInBrowser(`(() => {
-      const resumeBtn = Array.from(document.querySelectorAll('button')).find(b => b.textContent.includes('RESUME EXPLORING'));
-      if (resumeBtn) resumeBtn.click();
+      document.querySelector('[data-card-id="card-w7-outfit"]').click();
+      setTimeout(() => document.querySelector('[data-card-id="card-sb-map"]').click(), 60);
     })()`);
     await wait(300);
+    const hasGentleFeedback = await evalInBrowser(`document.body.innerText.includes("Not quite a match")`);
+    if (!hasGentleFeedback) throw new Error('Expected gentle feedback on mismatched connection');
 
-    // Capture High-Res Screenshot into view/
-    console.log('9. Capturing High-Res Screenshot of the 3D Adventure Prototype...');
-    const screenshotRes = await cdpSend('Page.captureScreenshot', { format: 'png' });
-    const buffer = Buffer.from(screenshotRes.data, 'base64');
-    const outPath = path.resolve('view', '12_3d_adventure_prototype.png');
-    fs.writeFileSync(outPath, buffer);
-    console.log(`  -> Saved 3D prototype screenshot to ${outPath} (${buffer.length} bytes)`);
-
-    console.log('10. Checking console errors & exceptions...');
-    if (consoleErrors.length > 0) {
-      console.warn('Console warnings/errors:', consoleErrors);
+    // Solve all 5 logical connections
+    const pairs = [
+      ['card-w7-outfit', 'card-photo-mirror'],
+      ['card-w4-stars', 'card-sb-doodles'],
+      ['card-w6-camera', 'card-sb-habits'],
+      ['card-w2-flowers', 'card-sb-birthday'],
+      ['card-w3-overlook', 'card-sb-map'],
+    ];
+    for (const [a, b] of pairs) {
+      await evalInBrowser(`(() => {
+        document.querySelector('[data-card-id="${a}"]').click();
+        setTimeout(() => document.querySelector('[data-card-id="${b}"]').click(), 50);
+      })()`);
+      await wait(220);
     }
-    if (pageExceptions.length > 0) {
-      throw new Error('Page exceptions detected: ' + pageExceptions.join(', '));
-    }
+    await wait(300);
+    const isSolved = await evalInBrowser(`document.body.innerText.includes("PUZZLE SOLVED")`);
+    if (!isSolved) throw new Error('Evidence Board did not reach solved state after 5 connections');
+    await saveShot('15_3d_evidence_board_solved.png');
 
-    console.log('\n--- ALL 3D CHARACTER PROTOTYPE CHECKS PASSED SUCCESSFULLY! ---');
+    await clickButtonContaining('CONTINUE STORY');
+    await wait(500);
+
+    console.log('8. Verifying Colleague alert dialogue...');
+    const line1 = await evalInBrowser(`document.body.innerText.includes("Wait... hold on. I think I know where she is.")`);
+    if (!line1) throw new Error('Colleague alert line 1 missing');
+    await clickButtonContaining('NEXT');
+    await wait(400);
+    const line2 = await evalInBrowser(`document.body.innerText.includes("Come on. We need to go.")`);
+    if (!line2) throw new Error('Colleague alert line 2 missing');
+
+    console.log('9. Testing Car Journey Cutscene...');
+    await clickButtonContaining('HEAD TO THE CAR');
+    await wait(1400);
+    await saveShot('16_3d_car_cutscene.png');
+    for (let i = 0; i < 3; i++) {
+      await clickButtonContaining('CONTINUE DRIVE');
+      await wait(600);
+    }
+    await clickButtonContaining('ARRIVE AT SCENIC OVERLOOK');
+    await wait(1200);
+
+    console.log('10. Testing Identity Reveal & Overlook Exploration...');
+    await saveShot('17_3d_identity_reveal.png');
+    for (let i = 0; i < 3; i++) {
+      await clickButtonContaining('NEXT');
+      await wait(500);
+    }
+    await clickButtonContaining('EXPLORE THE OVERLOOK');
+    await wait(700);
+
+    console.log('11. Testing Proposal Scene (Walking -> Kneeling -> NOT YET -> YES!)...');
+    await clickButtonContaining('APPROACH PARTNER');
+    // Wait for colleague walk animation to arrive & kneel
+    await wait(3200);
+    for (let i = 0; i < 2; i++) {
+      await clickButtonContaining('LISTEN');
+      await wait(400);
+    }
+    await saveShot('18_3d_proposal_kneeling.png');
+
+    // Test humorous NOT YET response
+    await clickButtonContaining('NOT YET...');
+    await wait(500);
+    const hasNotYet = await evalInBrowser(`document.body.innerText.includes("Fair enough")`);
+    if (!hasNotYet) throw new Error('NOT YET humorous response missing');
+
+    // Ask again & accept YES!
+    await clickButtonContaining('LET HIM ASK AGAIN');
+    await wait(3200);
+    for (let i = 0; i < 2; i++) {
+      await clickButtonContaining('LISTEN');
+      await wait(350);
+    }
+    await clickButtonContaining('YES!');
+    await wait(800);
+    const hasAccepted = await evalInBrowser(`document.body.innerText.includes("SHE SAID YES")`);
+    if (!hasAccepted) throw new Error('YES! acceptance state missing');
+
+    console.log('12. Testing Date Scene & Final Birthday Letter...');
+    await clickButtonContaining('GO ON OUR DATE');
+    await wait(1100);
+    await clickButtonContaining('SIT TOGETHER ON BLANKET');
+    await wait(1000);
+    await clickButtonContaining('TAKE FIRST DATE PHOTO');
+    await wait(800);
+    await saveShot('19_3d_date_scene.png');
+
+    await clickButtonContaining('OPEN FINAL BIRTHDAY LETTER');
+    await wait(600);
+    const hasLetter = await evalInBrowser(`document.body.innerText.includes("To My Favorite Detective")`);
+    if (!hasLetter) throw new Error('Final Birthday Letter failed to open');
+    await saveShot('20_3d_final_birthday_letter.png');
+
+    if (consoleErrors.length > 0) console.warn('Console errors:', consoleErrors);
+    if (pageExceptions.length > 0) throw new Error('Uncaught page exceptions: ' + pageExceptions.join(', '));
+
+    console.log('\n--- COMPLETE 3D ADVENTURE END-TO-END JOURNEY VERIFIED SUCCESSFULLY! ---');
   } finally {
     if (ws) ws.close();
     if (chromeProc) chromeProc.kill();

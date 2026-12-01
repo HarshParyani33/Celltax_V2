@@ -2,7 +2,7 @@ import React, { useMemo, useRef, useEffect } from 'react';
 import * as THREE from 'three';
 import { useFrame } from '@react-three/fiber';
 import { useGLTF } from '@react-three/drei';
-import { CharacterProps } from '../../types/game';
+import type { CharacterProps, HeldPropType } from '../../types/game';
 
 interface RigPivots {
   head: THREE.Group;
@@ -13,7 +13,7 @@ interface RigPivots {
   rightLeg: THREE.Group;
 }
 
-// Predefined pivot coordinates based on 2.15 unit character anatomy
+// World-space anatomical pivots for the 2.15-unit stylized characters
 const PIVOT_COORDS = {
   head: [0, 1.25, 0] as const,
   torso: [0, 0.75, 0] as const,
@@ -23,12 +23,78 @@ const PIVOT_COORDS = {
   rightLeg: [0.14, 0.70, 0] as const,
 };
 
+// Local offsets when head & arms are children of torsoGroup
+const TORSO_CHILD_OFFSETS = {
+  head: [0, 1.25 - 0.75, 0] as const,
+  leftArm: [-0.42, 1.15 - 0.75, 0] as const,
+  rightArm: [0.42, 1.15 - 0.75, 0] as const,
+};
+
+const HeldPropMesh: React.FC<{ prop: HeldPropType }> = ({ prop }) => {
+  if (prop === 'none') return null;
+
+  if (prop === 'bouquet' || prop === 'alt_bouquet') {
+    const isAlt = prop === 'alt_bouquet';
+    return (
+      <group position={[0, -0.52, 0.14]} rotation={[Math.PI * 0.35, 0, 0]}>
+        {/* Paper cone wrap */}
+        <mesh position={[0, -0.04, 0]} castShadow>
+          <coneGeometry args={[0.14, 0.34, 7]} />
+          <meshStandardMaterial color={isAlt ? '#f2d5ce' : '#ebdccb'} roughness={0.85} />
+        </mesh>
+        {/* Ribbon bow */}
+        <mesh position={[0, -0.02, 0]} castShadow>
+          <cylinderGeometry args={[0.075, 0.075, 0.05, 8]} />
+          <meshStandardMaterial color="#8b3a2b" roughness={0.6} />
+        </mesh>
+        {/* Foliage */}
+        <mesh position={[0, 0.15, 0]} castShadow>
+          <dodecahedronGeometry args={[0.15, 0]} />
+          <meshStandardMaterial color="#5a8252" roughness={0.8} />
+        </mesh>
+        {/* Colorful stylized low-poly flowers */}
+        {[
+          { pos: [0, 0.24, 0.03] as const, color: isAlt ? '#d4af37' : '#e05a6d' },
+          { pos: [-0.09, 0.2, 0.06] as const, color: isAlt ? '#f28b82' : '#f4b459' },
+          { pos: [0.09, 0.2, 0.05] as const, color: isAlt ? '#ce93d8' : '#f7d6e0' },
+          { pos: [0.02, 0.21, -0.07] as const, color: isAlt ? '#ff8a65' : '#fff3b0' },
+          { pos: [-0.06, 0.22, -0.05] as const, color: isAlt ? '#fff59d' : '#f28482' },
+        ].map((fl, idx) => (
+          <mesh key={idx} position={fl.pos} castShadow>
+            <dodecahedronGeometry args={[0.065, 0]} />
+            <meshStandardMaterial color={fl.color} roughness={0.55} />
+          </mesh>
+        ))}
+      </group>
+    );
+  }
+
+  if (prop === 'camera') {
+    return (
+      <group position={[0, -0.5, 0.14]} rotation={[0, 0, 0]}>
+        <mesh castShadow>
+          <boxGeometry args={[0.2, 0.13, 0.1]} />
+          <meshStandardMaterial color="#38261e" roughness={0.5} />
+        </mesh>
+        <mesh position={[0, 0, 0.07]} rotation={[Math.PI / 2, 0, 0]} castShadow>
+          <cylinderGeometry args={[0.045, 0.05, 0.06, 12]} />
+          <meshStandardMaterial color="#c5a059" roughness={0.4} metalness={0.35} />
+        </mesh>
+      </group>
+    );
+  }
+
+  return null;
+};
+
 export const Character: React.FC<CharacterProps> = ({
   modelPath,
   position = [0, 0, 0],
   rotation = [0, 0, 0],
   scale = 1,
   animationState = 'idle',
+  heldProp = 'none',
+  tintVariant = 'default',
   name: _name,
   isPlayer: _isPlayer = false,
   isHighlighted = false,
@@ -40,26 +106,28 @@ export const Character: React.FC<CharacterProps> = ({
   const containerRef = useRef<THREE.Group>(null);
   const animTimeRef = useRef(Math.random() * 100);
 
-  // Setup the procedural rig with cloned scene and pivots
+  // Setup the procedural rig with cloned scene and child-of-torso pivots
   const { rootObject, pivots } = useMemo(() => {
-    // Clone scene deeply
     const cloned = scene.clone(true);
-
-    const headGroup = new THREE.Group();
-    headGroup.name = 'headPivot';
-    headGroup.position.set(...PIVOT_COORDS.head);
 
     const torsoGroup = new THREE.Group();
     torsoGroup.name = 'torsoPivot';
     torsoGroup.position.set(...PIVOT_COORDS.torso);
 
+    const headGroup = new THREE.Group();
+    headGroup.name = 'headPivot';
+    headGroup.position.set(...TORSO_CHILD_OFFSETS.head);
+
     const leftArmGroup = new THREE.Group();
     leftArmGroup.name = 'leftArmPivot';
-    leftArmGroup.position.set(...PIVOT_COORDS.leftArm);
+    leftArmGroup.position.set(...TORSO_CHILD_OFFSETS.leftArm);
 
     const rightArmGroup = new THREE.Group();
     rightArmGroup.name = 'rightArmPivot';
-    rightArmGroup.position.set(...PIVOT_COORDS.rightArm);
+    rightArmGroup.position.set(...TORSO_CHILD_OFFSETS.rightArm);
+
+    // Attach head & arms to torso so leans, kneels, sits, and bounces stay connected
+    torsoGroup.add(headGroup, leftArmGroup, rightArmGroup);
 
     const leftLegGroup = new THREE.Group();
     leftLegGroup.name = 'leftLegPivot';
@@ -71,9 +139,8 @@ export const Character: React.FC<CharacterProps> = ({
 
     const root = new THREE.Group();
     root.name = 'characterRigRoot';
-    root.add(torsoGroup, headGroup, leftArmGroup, rightArmGroup, leftLegGroup, rightLegGroup);
+    root.add(torsoGroup, leftLegGroup, rightLegGroup);
 
-    // Collect all mesh nodes from cloned scene
     const meshes: THREE.Mesh[] = [];
     cloned.traverse((child) => {
       if ((child as THREE.Mesh).isMesh) {
@@ -81,7 +148,6 @@ export const Character: React.FC<CharacterProps> = ({
         mesh.castShadow = true;
         mesh.receiveShadow = true;
         if (mesh.material) {
-          // Clone material to allow independent highlight and soft stylized lighting
           if (Array.isArray(mesh.material)) {
             mesh.material = mesh.material.map((m) => m.clone());
           } else {
@@ -92,34 +158,51 @@ export const Character: React.FC<CharacterProps> = ({
       }
     });
 
-    // Reparent meshes into their respective joint pivot groups
+    // Reparent meshes into pivots while preserving original local transform alignment
     meshes.forEach((mesh) => {
       const n = mesh.name;
       let targetGroup: THREE.Group;
-      let pivot: readonly [number, number, number];
+      let worldPivot: readonly [number, number, number];
 
-      if (/^(head|neck|hair|.*ear|.*eye|smile|.*glasses|mouth|hat|cap)/i.test(n)) {
+      if (/^(head|neck|hair|.*ear|.*eye|smile|.*glasses|mouth|hat|cap|beanie)/i.test(n)) {
         targetGroup = headGroup;
-        pivot = PIVOT_COORDS.head;
+        worldPivot = PIVOT_COORDS.head;
       } else if (/^left_(upper_arm|arm|hand|forearm)/i.test(n)) {
         targetGroup = leftArmGroup;
-        pivot = PIVOT_COORDS.leftArm;
+        worldPivot = PIVOT_COORDS.leftArm;
       } else if (/^right_(upper_arm|arm|hand|forearm)/i.test(n)) {
         targetGroup = rightArmGroup;
-        pivot = PIVOT_COORDS.rightArm;
+        worldPivot = PIVOT_COORDS.rightArm;
       } else if (/^left_(leg|boot|foot|thigh|shin)/i.test(n)) {
         targetGroup = leftLegGroup;
-        pivot = PIVOT_COORDS.leftLeg;
+        worldPivot = PIVOT_COORDS.leftLeg;
       } else if (/^right_(leg|boot|foot|thigh|shin)/i.test(n)) {
         targetGroup = rightLegGroup;
-        pivot = PIVOT_COORDS.rightLeg;
+        worldPivot = PIVOT_COORDS.rightLeg;
       } else {
         targetGroup = torsoGroup;
-        pivot = PIVOT_COORDS.torso;
+        worldPivot = PIVOT_COORDS.torso;
       }
 
-      // Offset mesh by negative pivot position so it stays in exact world place
-      mesh.position.set(-pivot[0], -pivot[1], -pivot[2]);
+      // Colleague colorway differentiation while keeping identical silhouette quality
+      if (tintVariant === 'colleague') {
+        const mat = mesh.material as THREE.MeshStandardMaterial;
+        if (mat && mat.color) {
+          if (/torso|upper_arm/i.test(n)) {
+            mat.color.set('#3f5b76'); // Deep slate-navy partner jacket
+          } else if (/scarf/i.test(n)) {
+            mat.color.set('#c25e5e'); // Warm crimson scarf
+          } else if (/leg/i.test(n)) {
+            mat.color.set('#382f2d'); // Dark espresso trousers
+          }
+        }
+      }
+
+      mesh.position.set(
+        mesh.position.x - worldPivot[0],
+        mesh.position.y - worldPivot[1],
+        mesh.position.z - worldPivot[2]
+      );
       targetGroup.add(mesh);
     });
 
@@ -133,18 +216,32 @@ export const Character: React.FC<CharacterProps> = ({
     };
 
     return { rootObject: root, pivots: rigPivots };
-  }, [scene]);
+  }, [scene, tintVariant]);
 
-  // Handle highlighting visual effect
+  // Attach Three.js held prop group to rightArmPivot when heldProp !== 'none'
+  const propAnchorRef = useRef<THREE.Group>(null);
+  useEffect(() => {
+    const anchor = propAnchorRef.current;
+    if (anchor) {
+      pivots.rightArm.add(anchor);
+    }
+    return () => {
+      if (anchor && anchor.parent === pivots.rightArm) {
+        pivots.rightArm.remove(anchor);
+      }
+    };
+  }, [pivots]);
+
+  // Handle highlight emissive glow cleanly
   useEffect(() => {
     rootObject.traverse((child) => {
       if ((child as THREE.Mesh).isMesh) {
-        const mat = (child as THREE.Mesh).material as THREE.MeshStandardMaterial;
-        if (mat && mat.emissive) {
-          if (isHighlighted) {
-            mat.emissive.setHex(0x3a2510);
-          } else {
-            mat.emissive.setHex(0x000000);
+        const mats = Array.isArray((child as THREE.Mesh).material)
+          ? ((child as THREE.Mesh).material as THREE.MeshStandardMaterial[])
+          : [(child as THREE.Mesh).material as THREE.MeshStandardMaterial];
+        for (const mat of mats) {
+          if (mat && mat.emissive) {
+            mat.emissive.setHex(isHighlighted ? 0x3b2412 : 0x000000);
           }
         }
       }
@@ -155,107 +252,220 @@ export const Character: React.FC<CharacterProps> = ({
   useFrame((_, delta) => {
     animTimeRef.current += delta;
     const t = animTimeRef.current;
+    const dtLerp = Math.min(1, delta * 11);
 
     const { head, torso, leftArm, rightArm, leftLeg, rightLeg } = pivots;
 
+    // Reset hip/leg default height unless overridden by kneel/sit
+    let targetLeftLegY: number = PIVOT_COORDS.leftLeg[1];
+    let targetRightLegY: number = PIVOT_COORDS.rightLeg[1];
+    let targetLeftLegZ: number = 0;
+    let targetRightLegZ: number = 0;
+
     if (animationState === 'idle') {
-      // Idle: subtle breathing and slight head tilt
       const breath = Math.sin(t * 2.2);
-      torso.position.y = THREE.MathUtils.lerp(torso.position.y, PIVOT_COORDS.torso[1] + breath * 0.015, 0.1);
-      torso.scale.y = THREE.MathUtils.lerp(torso.scale.y, 1 + breath * 0.01, 0.1);
-      torso.rotation.x = THREE.MathUtils.lerp(torso.rotation.x, 0, 0.1);
-      torso.rotation.z = THREE.MathUtils.lerp(torso.rotation.z, 0, 0.1);
+      torso.position.y = THREE.MathUtils.lerp(torso.position.y, PIVOT_COORDS.torso[1] + breath * 0.015, dtLerp);
+      torso.scale.y = THREE.MathUtils.lerp(torso.scale.y, 1 + breath * 0.012, dtLerp);
+      torso.rotation.x = THREE.MathUtils.lerp(torso.rotation.x, 0, dtLerp);
+      torso.rotation.y = THREE.MathUtils.lerp(torso.rotation.y, 0, dtLerp);
+      torso.rotation.z = THREE.MathUtils.lerp(torso.rotation.z, 0, dtLerp);
 
-      head.rotation.y = THREE.MathUtils.lerp(head.rotation.y, Math.sin(t * 0.8) * 0.08, 0.1);
-      head.rotation.x = THREE.MathUtils.lerp(head.rotation.x, Math.sin(t * 1.4) * 0.04, 0.1);
-      head.rotation.z = THREE.MathUtils.lerp(head.rotation.z, Math.sin(t * 1.1) * 0.02, 0.1);
+      head.rotation.y = THREE.MathUtils.lerp(head.rotation.y, Math.sin(t * 0.8) * 0.08, dtLerp);
+      head.rotation.x = THREE.MathUtils.lerp(head.rotation.x, Math.sin(t * 1.4) * 0.04, dtLerp);
+      head.rotation.z = THREE.MathUtils.lerp(head.rotation.z, Math.sin(t * 1.1) * 0.02, dtLerp);
 
-      leftArm.rotation.x = THREE.MathUtils.lerp(leftArm.rotation.x, breath * 0.03, 0.1);
-      leftArm.rotation.z = THREE.MathUtils.lerp(leftArm.rotation.z, 0.08, 0.1);
-      rightArm.rotation.x = THREE.MathUtils.lerp(rightArm.rotation.x, -breath * 0.03, 0.1);
-      rightArm.rotation.z = THREE.MathUtils.lerp(rightArm.rotation.z, -0.08, 0.1);
+      leftArm.rotation.x = THREE.MathUtils.lerp(leftArm.rotation.x, breath * 0.03, dtLerp);
+      leftArm.rotation.z = THREE.MathUtils.lerp(leftArm.rotation.z, -0.09, dtLerp);
+      rightArm.rotation.x = THREE.MathUtils.lerp(
+        rightArm.rotation.x,
+        heldProp !== 'none' ? -0.45 + breath * 0.03 : -breath * 0.03,
+        dtLerp
+      );
+      rightArm.rotation.z = THREE.MathUtils.lerp(rightArm.rotation.z, 0.09, dtLerp);
 
-      leftLeg.rotation.x = THREE.MathUtils.lerp(leftLeg.rotation.x, 0, 0.1);
-      rightLeg.rotation.x = THREE.MathUtils.lerp(rightLeg.rotation.x, 0, 0.1);
-
+      leftLeg.rotation.x = THREE.MathUtils.lerp(leftLeg.rotation.x, 0, dtLerp);
+      rightLeg.rotation.x = THREE.MathUtils.lerp(rightLeg.rotation.x, 0, dtLerp);
     } else if (animationState === 'walk') {
-      // Walking: alternating arm and leg movement with slight torso bounce
-      const cycle = Math.sin(t * 8.5);
-      const bounce = Math.abs(Math.sin(t * 8.5));
+      const cycle = Math.sin(t * 8.8);
+      const bounce = Math.abs(Math.sin(t * 8.8));
 
-      leftLeg.rotation.x = THREE.MathUtils.lerp(leftLeg.rotation.x, cycle * 0.65, 0.25);
-      rightLeg.rotation.x = THREE.MathUtils.lerp(rightLeg.rotation.x, -cycle * 0.65, 0.25);
+      leftLeg.rotation.x = THREE.MathUtils.lerp(leftLeg.rotation.x, cycle * 0.65, dtLerp * 1.6);
+      rightLeg.rotation.x = THREE.MathUtils.lerp(rightLeg.rotation.x, -cycle * 0.65, dtLerp * 1.6);
 
-      leftArm.rotation.x = THREE.MathUtils.lerp(leftArm.rotation.x, -cycle * 0.55, 0.25);
-      leftArm.rotation.z = THREE.MathUtils.lerp(leftArm.rotation.z, 0.1, 0.2);
-      rightArm.rotation.x = THREE.MathUtils.lerp(rightArm.rotation.x, cycle * 0.55, 0.25);
-      rightArm.rotation.z = THREE.MathUtils.lerp(rightArm.rotation.z, -0.1, 0.2);
+      leftArm.rotation.x = THREE.MathUtils.lerp(leftArm.rotation.x, -cycle * 0.55, dtLerp * 1.6);
+      leftArm.rotation.z = THREE.MathUtils.lerp(leftArm.rotation.z, -0.1, dtLerp);
+      rightArm.rotation.x = THREE.MathUtils.lerp(
+        rightArm.rotation.x,
+        heldProp !== 'none' ? -0.6 : cycle * 0.55,
+        dtLerp * 1.6
+      );
+      rightArm.rotation.z = THREE.MathUtils.lerp(rightArm.rotation.z, 0.1, dtLerp);
 
-      torso.position.y = THREE.MathUtils.lerp(torso.position.y, PIVOT_COORDS.torso[1] + bounce * 0.06, 0.25);
-      torso.rotation.z = THREE.MathUtils.lerp(torso.rotation.z, cycle * 0.035, 0.2);
-      torso.rotation.x = THREE.MathUtils.lerp(torso.rotation.x, 0.06, 0.1);
+      torso.position.y = THREE.MathUtils.lerp(torso.position.y, PIVOT_COORDS.torso[1] + bounce * 0.055, dtLerp * 1.5);
+      torso.scale.y = THREE.MathUtils.lerp(torso.scale.y, 1, dtLerp);
+      torso.rotation.z = THREE.MathUtils.lerp(torso.rotation.z, cycle * 0.035, dtLerp);
+      torso.rotation.x = THREE.MathUtils.lerp(torso.rotation.x, 0.06, dtLerp);
+      torso.rotation.y = THREE.MathUtils.lerp(torso.rotation.y, 0, dtLerp);
 
-      head.rotation.x = THREE.MathUtils.lerp(head.rotation.x, -0.05, 0.1);
-      head.rotation.y = THREE.MathUtils.lerp(head.rotation.y, cycle * 0.03, 0.1);
-
+      head.rotation.x = THREE.MathUtils.lerp(head.rotation.x, -0.05, dtLerp);
+      head.rotation.y = THREE.MathUtils.lerp(head.rotation.y, cycle * 0.03, dtLerp);
+      head.rotation.z = THREE.MathUtils.lerp(head.rotation.z, 0, dtLerp);
     } else if (animationState === 'run') {
-      // Running: faster, more exaggerated movement, forward lean and deeper bounce
-      const cycle = Math.sin(t * 14);
-      const bounce = Math.abs(Math.sin(t * 14));
+      const cycle = Math.sin(t * 14.0);
+      const bounce = Math.abs(Math.sin(t * 14.0));
 
-      leftLeg.rotation.x = THREE.MathUtils.lerp(leftLeg.rotation.x, cycle * 0.95, 0.35);
-      rightLeg.rotation.x = THREE.MathUtils.lerp(rightLeg.rotation.x, -cycle * 0.95, 0.35);
+      leftLeg.rotation.x = THREE.MathUtils.lerp(leftLeg.rotation.x, cycle * 0.95, dtLerp * 2.0);
+      rightLeg.rotation.x = THREE.MathUtils.lerp(rightLeg.rotation.x, -cycle * 0.95, dtLerp * 2.0);
 
-      leftArm.rotation.x = THREE.MathUtils.lerp(leftArm.rotation.x, -cycle * 0.85, 0.35);
-      leftArm.rotation.z = THREE.MathUtils.lerp(leftArm.rotation.z, 0.2, 0.2);
-      rightArm.rotation.x = THREE.MathUtils.lerp(rightArm.rotation.x, cycle * 0.85, 0.35);
-      rightArm.rotation.z = THREE.MathUtils.lerp(rightArm.rotation.z, -0.2, 0.2);
+      leftArm.rotation.x = THREE.MathUtils.lerp(leftArm.rotation.x, -cycle * 0.85, dtLerp * 2.0);
+      leftArm.rotation.z = THREE.MathUtils.lerp(leftArm.rotation.z, -0.18, dtLerp);
+      rightArm.rotation.x = THREE.MathUtils.lerp(rightArm.rotation.x, cycle * 0.85, dtLerp * 2.0);
+      rightArm.rotation.z = THREE.MathUtils.lerp(rightArm.rotation.z, 0.18, dtLerp);
 
-      torso.position.y = THREE.MathUtils.lerp(torso.position.y, PIVOT_COORDS.torso[1] + bounce * 0.11, 0.3);
-      torso.rotation.x = THREE.MathUtils.lerp(torso.rotation.x, 0.22, 0.2);
-      torso.rotation.z = THREE.MathUtils.lerp(torso.rotation.z, cycle * 0.05, 0.2);
+      torso.position.y = THREE.MathUtils.lerp(torso.position.y, PIVOT_COORDS.torso[1] + bounce * 0.1, dtLerp * 1.8);
+      torso.scale.y = THREE.MathUtils.lerp(torso.scale.y, 1, dtLerp);
+      torso.rotation.x = THREE.MathUtils.lerp(torso.rotation.x, 0.22, dtLerp);
+      torso.rotation.y = THREE.MathUtils.lerp(torso.rotation.y, 0, dtLerp);
+      torso.rotation.z = THREE.MathUtils.lerp(torso.rotation.z, cycle * 0.05, dtLerp);
 
-      head.rotation.x = THREE.MathUtils.lerp(head.rotation.x, -0.12, 0.2);
-      head.rotation.y = THREE.MathUtils.lerp(head.rotation.y, 0, 0.2);
-
+      head.rotation.x = THREE.MathUtils.lerp(head.rotation.x, -0.14, dtLerp);
+      head.rotation.y = THREE.MathUtils.lerp(head.rotation.y, 0, dtLerp);
+      head.rotation.z = THREE.MathUtils.lerp(head.rotation.z, 0, dtLerp);
     } else if (animationState === 'interact') {
-      // Interacting: character reaches forward with right hand, leans in, head turns
       const gesture = Math.sin(t * 3.5);
-      rightArm.rotation.x = THREE.MathUtils.lerp(rightArm.rotation.x, -0.85 + gesture * 0.12, 0.15);
-      rightArm.rotation.z = THREE.MathUtils.lerp(rightArm.rotation.z, -0.28 + gesture * 0.08, 0.15);
-      leftArm.rotation.x = THREE.MathUtils.lerp(leftArm.rotation.x, 0.15, 0.15);
-      leftArm.rotation.z = THREE.MathUtils.lerp(leftArm.rotation.z, 0.12, 0.15);
+      rightArm.rotation.x = THREE.MathUtils.lerp(rightArm.rotation.x, -0.85 + gesture * 0.12, dtLerp);
+      rightArm.rotation.z = THREE.MathUtils.lerp(rightArm.rotation.z, 0.22 + gesture * 0.06, dtLerp);
+      leftArm.rotation.x = THREE.MathUtils.lerp(leftArm.rotation.x, -0.15, dtLerp);
+      leftArm.rotation.z = THREE.MathUtils.lerp(leftArm.rotation.z, -0.1, dtLerp);
 
-      torso.rotation.x = THREE.MathUtils.lerp(torso.rotation.x, 0.1, 0.15);
-      torso.rotation.y = THREE.MathUtils.lerp(torso.rotation.y, 0.08, 0.15);
-      torso.position.y = THREE.MathUtils.lerp(torso.position.y, PIVOT_COORDS.torso[1], 0.15);
+      torso.rotation.x = THREE.MathUtils.lerp(torso.rotation.x, 0.1, dtLerp);
+      torso.rotation.y = THREE.MathUtils.lerp(torso.rotation.y, 0.08, dtLerp);
+      torso.rotation.z = THREE.MathUtils.lerp(torso.rotation.z, 0, dtLerp);
+      torso.position.y = THREE.MathUtils.lerp(torso.position.y, PIVOT_COORDS.torso[1], dtLerp);
+      torso.scale.y = THREE.MathUtils.lerp(torso.scale.y, 1, dtLerp);
 
-      head.rotation.x = THREE.MathUtils.lerp(head.rotation.x, 0.12, 0.15);
-      head.rotation.y = THREE.MathUtils.lerp(head.rotation.y, Math.sin(t * 2) * 0.1, 0.15);
+      head.rotation.x = THREE.MathUtils.lerp(head.rotation.x, 0.08, dtLerp);
+      head.rotation.y = THREE.MathUtils.lerp(head.rotation.y, Math.sin(t * 2) * 0.08, dtLerp);
+      head.rotation.z = THREE.MathUtils.lerp(head.rotation.z, 0, dtLerp);
 
-      leftLeg.rotation.x = THREE.MathUtils.lerp(leftLeg.rotation.x, 0, 0.15);
-      rightLeg.rotation.x = THREE.MathUtils.lerp(rightLeg.rotation.x, 0, 0.15);
-
+      leftLeg.rotation.x = THREE.MathUtils.lerp(leftLeg.rotation.x, 0, dtLerp);
+      rightLeg.rotation.x = THREE.MathUtils.lerp(rightLeg.rotation.x, 0, dtLerp);
     } else if (animationState === 'talk') {
-      // Talking: expressive head nods, yaw, and gentle conversational gestures
       const nod = Math.sin(t * 3.8) * 0.08 + Math.cos(t * 2.2) * 0.05;
-      const turn = Math.sin(t * 1.8) * 0.15;
+      const turn = Math.sin(t * 1.8) * 0.14;
 
-      head.rotation.x = THREE.MathUtils.lerp(head.rotation.x, nod, 0.15);
-      head.rotation.y = THREE.MathUtils.lerp(head.rotation.y, turn, 0.15);
+      head.rotation.x = THREE.MathUtils.lerp(head.rotation.x, nod, dtLerp);
+      head.rotation.y = THREE.MathUtils.lerp(head.rotation.y, turn, dtLerp);
+      head.rotation.z = THREE.MathUtils.lerp(head.rotation.z, Math.sin(t * 1.5) * 0.04, dtLerp);
 
-      leftArm.rotation.x = THREE.MathUtils.lerp(leftArm.rotation.x, -0.35 + Math.sin(t * 3.2) * 0.18, 0.15);
-      leftArm.rotation.z = THREE.MathUtils.lerp(leftArm.rotation.z, 0.18, 0.15);
+      leftArm.rotation.x = THREE.MathUtils.lerp(leftArm.rotation.x, -0.35 + Math.sin(t * 3.2) * 0.18, dtLerp);
+      leftArm.rotation.z = THREE.MathUtils.lerp(leftArm.rotation.z, -0.16, dtLerp);
 
-      rightArm.rotation.x = THREE.MathUtils.lerp(rightArm.rotation.x, -0.42 + Math.cos(t * 3.5) * 0.22, 0.15);
-      rightArm.rotation.z = THREE.MathUtils.lerp(rightArm.rotation.z, -0.22, 0.15);
+      rightArm.rotation.x = THREE.MathUtils.lerp(
+        rightArm.rotation.x,
+        heldProp !== 'none' ? -0.55 + Math.cos(t * 2.5) * 0.08 : -0.42 + Math.cos(t * 3.5) * 0.22,
+        dtLerp
+      );
+      rightArm.rotation.z = THREE.MathUtils.lerp(rightArm.rotation.z, 0.18, dtLerp);
 
-      torso.position.y = THREE.MathUtils.lerp(torso.position.y, PIVOT_COORDS.torso[1] + Math.sin(t * 2) * 0.015, 0.15);
-      torso.rotation.y = THREE.MathUtils.lerp(torso.rotation.y, Math.sin(t * 1.5) * 0.05, 0.15);
+      torso.position.y = THREE.MathUtils.lerp(torso.position.y, PIVOT_COORDS.torso[1] + Math.sin(t * 2) * 0.015, dtLerp);
+      torso.scale.y = THREE.MathUtils.lerp(torso.scale.y, 1, dtLerp);
+      torso.rotation.x = THREE.MathUtils.lerp(torso.rotation.x, 0.02, dtLerp);
+      torso.rotation.y = THREE.MathUtils.lerp(torso.rotation.y, Math.sin(t * 1.5) * 0.05, dtLerp);
+      torso.rotation.z = THREE.MathUtils.lerp(torso.rotation.z, 0, dtLerp);
 
-      leftLeg.rotation.x = THREE.MathUtils.lerp(leftLeg.rotation.x, 0, 0.15);
-      rightLeg.rotation.x = THREE.MathUtils.lerp(rightLeg.rotation.x, 0, 0.15);
+      leftLeg.rotation.x = THREE.MathUtils.lerp(leftLeg.rotation.x, 0, dtLerp);
+      rightLeg.rotation.x = THREE.MathUtils.lerp(rightLeg.rotation.x, 0, dtLerp);
+    } else if (animationState === 'kneel') {
+      // One-knee proposal crouch: lower torso, extend bouquet forward, tilt head fondly upward
+      torso.position.y = THREE.MathUtils.lerp(torso.position.y, 0.44, dtLerp * 0.65);
+      torso.rotation.x = THREE.MathUtils.lerp(torso.rotation.x, 0.12, dtLerp * 0.65);
+      torso.rotation.y = THREE.MathUtils.lerp(torso.rotation.y, -0.06, dtLerp * 0.65);
+      torso.rotation.z = THREE.MathUtils.lerp(torso.rotation.z, 0, dtLerp * 0.65);
+      torso.scale.y = THREE.MathUtils.lerp(torso.scale.y, 1, dtLerp);
+
+      head.rotation.x = THREE.MathUtils.lerp(head.rotation.x, -0.24, dtLerp * 0.7);
+      head.rotation.y = THREE.MathUtils.lerp(head.rotation.y, 0.04, dtLerp * 0.7);
+      head.rotation.z = THREE.MathUtils.lerp(head.rotation.z, 0.03, dtLerp * 0.7);
+
+      // Right arm extends forward offering the bouquet
+      rightArm.rotation.x = THREE.MathUtils.lerp(rightArm.rotation.x, -1.18 + Math.sin(t * 2.0) * 0.04, dtLerp * 0.7);
+      rightArm.rotation.z = THREE.MathUtils.lerp(rightArm.rotation.z, 0.12, dtLerp * 0.7);
+      // Left arm gently tucked at heart/chest or balance
+      leftArm.rotation.x = THREE.MathUtils.lerp(leftArm.rotation.x, -0.45, dtLerp * 0.7);
+      leftArm.rotation.z = THREE.MathUtils.lerp(leftArm.rotation.z, -0.12, dtLerp * 0.7);
+
+      // Left leg forward bend, right leg knee down behind
+      targetLeftLegY = 0.44;
+      targetLeftLegZ = 0.22;
+      leftLeg.rotation.x = THREE.MathUtils.lerp(leftLeg.rotation.x, -0.65, dtLerp * 0.7);
+
+      targetRightLegY = 0.36;
+      targetRightLegZ = -0.26;
+      rightLeg.rotation.x = THREE.MathUtils.lerp(rightLeg.rotation.x, 0.85, dtLerp * 0.7);
+    } else if (animationState === 'stand_up') {
+      torso.position.y = THREE.MathUtils.lerp(torso.position.y, PIVOT_COORDS.torso[1], dtLerp * 0.8);
+      torso.rotation.x = THREE.MathUtils.lerp(torso.rotation.x, 0, dtLerp * 0.8);
+      torso.rotation.y = THREE.MathUtils.lerp(torso.rotation.y, 0, dtLerp * 0.8);
+      head.rotation.x = THREE.MathUtils.lerp(head.rotation.x, 0, dtLerp * 0.8);
+      leftArm.rotation.x = THREE.MathUtils.lerp(leftArm.rotation.x, -0.2, dtLerp * 0.8);
+      rightArm.rotation.x = THREE.MathUtils.lerp(rightArm.rotation.x, -0.5, dtLerp * 0.8);
+      leftLeg.rotation.x = THREE.MathUtils.lerp(leftLeg.rotation.x, 0, dtLerp * 0.8);
+      rightLeg.rotation.x = THREE.MathUtils.lerp(rightLeg.rotation.x, 0, dtLerp * 0.8);
+    } else if (animationState === 'sit') {
+      // Seated in car or on picnic blanket
+      const sway = Math.sin(t * 1.6) * 0.025;
+      torso.position.y = THREE.MathUtils.lerp(torso.position.y, 0.43, dtLerp);
+      torso.rotation.x = THREE.MathUtils.lerp(torso.rotation.x, -0.06, dtLerp);
+      torso.rotation.y = THREE.MathUtils.lerp(torso.rotation.y, sway, dtLerp);
+      torso.rotation.z = THREE.MathUtils.lerp(torso.rotation.z, 0, dtLerp);
+      torso.scale.y = THREE.MathUtils.lerp(torso.scale.y, 1, dtLerp);
+
+      head.rotation.x = THREE.MathUtils.lerp(head.rotation.x, Math.sin(t * 1.2) * 0.05, dtLerp);
+      head.rotation.y = THREE.MathUtils.lerp(head.rotation.y, Math.sin(t * 0.7) * 0.14, dtLerp);
+
+      leftArm.rotation.x = THREE.MathUtils.lerp(leftArm.rotation.x, -0.45, dtLerp);
+      leftArm.rotation.z = THREE.MathUtils.lerp(leftArm.rotation.z, -0.1, dtLerp);
+      rightArm.rotation.x = THREE.MathUtils.lerp(
+        rightArm.rotation.x,
+        heldProp === 'camera' ? -1.05 : -0.45,
+        dtLerp
+      );
+      rightArm.rotation.z = THREE.MathUtils.lerp(rightArm.rotation.z, 0.1, dtLerp);
+
+      targetLeftLegY = 0.44;
+      targetRightLegY = 0.44;
+      targetLeftLegZ = 0.08;
+      targetRightLegZ = 0.08;
+      leftLeg.rotation.x = THREE.MathUtils.lerp(leftLeg.rotation.x, -1.35, dtLerp);
+      rightLeg.rotation.x = THREE.MathUtils.lerp(rightLeg.rotation.x, -1.35, dtLerp);
+    } else if (animationState === 'celebrate') {
+      const jump = Math.abs(Math.sin(t * 5.2)) * 0.14;
+      torso.position.y = THREE.MathUtils.lerp(torso.position.y, PIVOT_COORDS.torso[1] + jump, dtLerp * 1.4);
+      torso.rotation.x = THREE.MathUtils.lerp(torso.rotation.x, -0.05, dtLerp);
+      torso.rotation.z = THREE.MathUtils.lerp(torso.rotation.z, Math.sin(t * 5.2) * 0.06, dtLerp);
+      head.rotation.x = THREE.MathUtils.lerp(head.rotation.x, -0.12, dtLerp);
+      leftArm.rotation.x = THREE.MathUtils.lerp(leftArm.rotation.x, -2.2 + Math.sin(t * 6) * 0.2, dtLerp);
+      leftArm.rotation.z = THREE.MathUtils.lerp(leftArm.rotation.z, -0.35, dtLerp);
+      rightArm.rotation.x = THREE.MathUtils.lerp(rightArm.rotation.x, -2.2 + Math.cos(t * 6) * 0.2, dtLerp);
+      rightArm.rotation.z = THREE.MathUtils.lerp(rightArm.rotation.z, 0.35, dtLerp);
+      leftLeg.rotation.x = THREE.MathUtils.lerp(leftLeg.rotation.x, Math.sin(t * 5.2) * 0.25, dtLerp);
+      rightLeg.rotation.x = THREE.MathUtils.lerp(rightLeg.rotation.x, -Math.sin(t * 5.2) * 0.25, dtLerp);
+    } else if (animationState === 'wave') {
+      torso.position.y = THREE.MathUtils.lerp(torso.position.y, PIVOT_COORDS.torso[1] + Math.sin(t * 2) * 0.02, dtLerp);
+      torso.rotation.x = THREE.MathUtils.lerp(torso.rotation.x, 0, dtLerp);
+      rightArm.rotation.x = THREE.MathUtils.lerp(rightArm.rotation.x, -2.35, dtLerp);
+      rightArm.rotation.z = THREE.MathUtils.lerp(rightArm.rotation.z, 0.35 + Math.sin(t * 7) * 0.25, dtLerp);
+      leftArm.rotation.x = THREE.MathUtils.lerp(leftArm.rotation.x, 0.05, dtLerp);
+      leftArm.rotation.z = THREE.MathUtils.lerp(leftArm.rotation.z, -0.1, dtLerp);
+      leftLeg.rotation.x = THREE.MathUtils.lerp(leftLeg.rotation.x, 0, dtLerp);
+      rightLeg.rotation.x = THREE.MathUtils.lerp(rightLeg.rotation.x, 0, dtLerp);
     }
+
+    leftLeg.position.y = THREE.MathUtils.lerp(leftLeg.position.y, targetLeftLegY, dtLerp);
+    rightLeg.position.y = THREE.MathUtils.lerp(rightLeg.position.y, targetRightLegY, dtLerp);
+    leftLeg.position.z = THREE.MathUtils.lerp(leftLeg.position.z, targetLeftLegZ, dtLerp);
+    rightLeg.position.z = THREE.MathUtils.lerp(rightLeg.position.z, targetRightLegZ, dtLerp);
   });
 
   const parsedRotation: [number, number, number] =
@@ -270,31 +480,44 @@ export const Character: React.FC<CharacterProps> = ({
       rotation={parsedRotation}
       scale={parsedScale}
       onClick={(e) => {
-        e.stopPropagation();
-        onClick?.();
+        if (onClick) {
+          e.stopPropagation();
+          onClick();
+        }
       }}
       onPointerOver={(e) => {
-        e.stopPropagation();
-        document.body.style.cursor = 'pointer';
-        onPointerOver?.();
+        if (onPointerOver || onClick) {
+          e.stopPropagation();
+          document.body.style.cursor = 'pointer';
+          onPointerOver?.();
+        }
       }}
       onPointerOut={() => {
-        document.body.style.cursor = 'auto';
-        onPointerOut?.();
+        if (onPointerOut || onClick) {
+          document.body.style.cursor = 'auto';
+          onPointerOut?.();
+        }
       }}
     >
       <primitive object={rootObject} />
 
-      {/* Stylized circular contact shadow beneath character */}
-      <mesh position={[0, 0.02, 0]} rotation={[-Math.PI / 2, 0, 0]}>
-        <ringGeometry args={[0, 0.55, 32]} />
-        <meshBasicMaterial color="#000000" opacity={0.25} transparent />
-      </mesh>
+      {/* Prop anchor mounted inside right hand */}
+      <group ref={propAnchorRef}>
+        <HeldPropMesh prop={heldProp} />
+      </group>
+
+      {/* Stylized circular contact shadow beneath character when standing */}
+      {animationState !== 'sit' && (
+        <mesh position={[0, 0.02, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+          <ringGeometry args={[0, 0.52, 24]} />
+          <meshBasicMaterial color="#000000" opacity={0.22} transparent />
+        </mesh>
+      )}
     </group>
   );
 };
 
-// Preload all 9 models so scene switches and spawns are instantaneous
+// Preload all 9 character models
 useGLTF.preload('/models/characters/player_investigator.glb');
 for (let i = 1; i <= 8; i++) {
   useGLTF.preload(`/models/characters/witness_0${i}.glb`);

@@ -699,4 +699,102 @@ describe('Phase 1 Core Behavioral Logic Tests', () => {
     });
   });
 
+  describe('Phase 4 3D Mystery Adventure Progression, Collision & Proposal Logic', () => {
+    it('resolveMovementCollisions should block movement through room walls and furniture AABBs/circles', async () => {
+      const { resolveMovementCollisions } = await import('../src/utils/gameCollision.ts');
+      const { INVESTIGATION_ROOM_BOUNDS, INVESTIGATION_ROOM_OBSTACLES } = await import('../src/data/witnessGameData.ts');
+
+      // 1. Moving beyond North/East walls clamps safely inside room
+      const wallClamped = resolveMovementCollisions(15, -15, 0.46, INVESTIGATION_ROOM_BOUNDS, INVESTIGATION_ROOM_OBSTACLES);
+      assert.strictEqual(wallClamped.x <= INVESTIGATION_ROOM_BOUNDS.maxX - 0.46 + 1e-6, true);
+      assert.strictEqual(wallClamped.z >= INVESTIGATION_ROOM_BOUNDS.minZ + 0.46 - 1e-6, true);
+
+      // 2. Trying to walk inside the Witness Desk AABB pushes player outside
+      const deskPushed = resolveMovementCollisions(-5.5, -2.5, 0.46, INVESTIGATION_ROOM_BOUNDS, INVESTIGATION_ROOM_OBSTACLES);
+      const insideDesk = deskPushed.x > -7.4 && deskPushed.x < -3.6 && deskPushed.z > -3.5 && deskPushed.z < -1.5;
+      assert.strictEqual(insideDesk, false, 'Player should be pushed cleanly outside the Witness Desk collision box');
+
+      // 3. Trying to walk inside Scrapbook Table circle pushes player outside radius + playerRadius
+      const tablePushed = resolveMovementCollisions(6.0, 3.0, 0.46, INVESTIGATION_ROOM_BOUNDS, INVESTIGATION_ROOM_OBSTACLES);
+      const distFromTable = Math.hypot(tablePushed.x - 6.0, tablePushed.z - 3.0);
+      assert.strictEqual(distFromTable >= 1.35 + 0.46 - 1e-4, true, 'Player should collide with Scrapbook Table perimeter');
+    });
+
+    it('Evidence Board puzzle progression should unlock cards from witnesses/scrapbook and require all 5 links to solve', async () => {
+      const {
+        createInitialGameState,
+        isBoardCardUnlocked,
+        evaluateEvidenceConnection,
+        canAccessFinalReveal,
+        transitionChapterSafely,
+      } = await import('../src/utils/gameProgression.ts');
+      const { EVIDENCE_BOARD_CARDS, EVIDENCE_CONNECTION_RULES, WITNESS_NPCS, SCRAPBOOK_BOOK_PAGES } = await import('../src/data/witnessGameData.ts');
+
+      assert.strictEqual(WITNESS_NPCS.length, 8);
+      assert.strictEqual(SCRAPBOOK_BOOK_PAGES.length, 8);
+      assert.strictEqual(EVIDENCE_CONNECTION_RULES.length, 5);
+
+      let state = createInitialGameState();
+      state.chapter = 'investigation';
+
+      // Cannot bypass reveal before puzzle is solved
+      assert.strictEqual(canAccessFinalReveal(state), false);
+      const blocked = transitionChapterSafely(state, 'car_cutscene');
+      assert.strictEqual(blocked.chapter, 'investigation');
+
+      // Witness 07 card starts locked, Archive photo starts unlocked
+      const w7Card = EVIDENCE_BOARD_CARDS.find((c) => c.id === 'card-w7-outfit');
+      const photoCard = EVIDENCE_BOARD_CARDS.find((c) => c.id === 'card-photo-mirror');
+      assert.strictEqual(isBoardCardUnlocked(w7Card, state), false);
+      assert.strictEqual(isBoardCardUnlocked(photoCard, state), true);
+
+      // Interviewing witness-07 unlocks w7Card
+      state = { ...state, interviewedWitnessIds: ['witness-07'] };
+      assert.strictEqual(isBoardCardUnlocked(w7Card, state), true);
+
+      // Wrong connection gives gentle incorrect feedback without solving
+      const wrong = evaluateEvidenceConnection('card-w7-outfit', 'card-sb-map', EVIDENCE_CONNECTION_RULES, state);
+      assert.strictEqual(wrong.status, 'incorrect');
+
+      // Solving all 5 rules unlocks the reveal and colleague alert
+      for (const rule of EVIDENCE_CONNECTION_RULES) {
+        const res = evaluateEvidenceConnection(rule.cardA, rule.cardB, EVIDENCE_CONNECTION_RULES, state);
+        assert.strictEqual(res.status, 'correct');
+        state = res.nextState;
+      }
+
+      assert.strictEqual(state.puzzleSolved, true);
+      assert.strictEqual(canAccessFinalReveal(state), true);
+
+      // Date scene still locked until proposalOutcome === 'accepted'
+      const blockedDate = transitionChapterSafely(state, 'date_scene');
+      assert.notStrictEqual(blockedDate.chapter, 'date_scene');
+
+      const acceptedDate = transitionChapterSafely({ ...state, proposalOutcome: 'accepted' }, 'date_scene');
+      assert.strictEqual(acceptedDate.chapter, 'date_scene');
+    });
+
+    it('advanceNotYetResponse should iterate through all 5 lines in order and never repeat the immediate previous line afterwards', async () => {
+      const { createInitialGameState, advanceNotYetResponse, NOT_YET_RESPONSES } = await import('../src/utils/gameProgression.ts');
+
+      let state = createInitialGameState();
+      const firstFiveLines = [];
+      for (let i = 0; i < NOT_YET_RESPONSES.length; i++) {
+        const res = advanceNotYetResponse(state);
+        firstFiveLines.push(res.line);
+        state = res.nextState;
+      }
+      assert.deepStrictEqual(firstFiveLines, NOT_YET_RESPONSES);
+
+      // Subsequent 15 cycles must NEVER repeat the immediately previous line
+      let prevLine = firstFiveLines[firstFiveLines.length - 1];
+      for (let j = 0; j < 15; j++) {
+        const res = advanceNotYetResponse(state, () => ((j * 0.37) % 1));
+        assert.notStrictEqual(res.line, prevLine, `Line repeated consecutively on attempt ${NOT_YET_RESPONSES.length + j + 1}`);
+        prevLine = res.line;
+        state = res.nextState;
+      }
+    });
+  });
+
 });

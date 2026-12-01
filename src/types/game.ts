@@ -1,23 +1,129 @@
-export type AnimationState = 'idle' | 'walk' | 'run' | 'interact' | 'talk';
+export type AnimationState =
+  | 'idle'
+  | 'walk'
+  | 'run'
+  | 'interact'
+  | 'talk'
+  | 'kneel'
+  | 'stand_up'
+  | 'sit'
+  | 'celebrate'
+  | 'wave';
+
+export type HeldPropType = 'none' | 'bouquet' | 'alt_bouquet' | 'camera' | 'notepad';
+
+export type GameChapter =
+  | 'intro'
+  | 'investigation'
+  | 'colleague_alert'
+  | 'car_cutscene'
+  | 'identity_reveal'
+  | 'overlook_explore'
+  | 'proposal'
+  | 'proposal_declined_ending'
+  | 'date_scene';
+
+export type InteractiveStationType = 'witness' | 'witness_desk' | 'scrapbook' | 'evidence_board' | 'colleague';
 
 export interface WitnessData {
   id: string;
   index: number;
-  name: string;
-  role: string;
+  displayName: string;
+  shortName: string;
+  relationship: string;
   modelUrl: string;
+  accentColor: string;
+  jacketColorName: string;
+  accessoryLabel: string;
+  personality: string;
+  introDialogue: string;
+  dialogueLines: string[];
+  personalMemory: string;
+  evidenceClue: string;
+  optionalVoiceNote: {
+    title: string;
+    duration: string;
+    transcript: string;
+  };
+  associatedScrapbookPageId: string;
+  associatedBoardCardId: string;
   position: [number, number, number];
-  rotation: number; // Y rotation in radians
-  dialogue: string;
-  clue: string;
+  rotation: number;
+  locationInRoom: string;
 }
 
-export interface CollisionObstacle {
+export interface ScrapbookPageEntry {
   id: string;
-  type: 'cylinder' | 'box';
-  position: [number, number, number];
-  radius?: number;
-  size?: [number, number, number];
+  pageNumber: number;
+  chapterTitle: string;
+  photoLabel: string;
+  photoTint: string;
+  captionPlaceholder: string;
+  handwrittenNote: string;
+  dateLabel: string;
+  revealsClueId?: string;
+  clueTitle?: string;
+  clueSummary?: string;
+  relatedWitnessId?: string;
+}
+
+export type EvidenceCardCategory = 'witness' | 'photo' | 'scrapbook' | 'location';
+
+export interface EvidenceBoardCard {
+  id: string;
+  title: string;
+  category: EvidenceCardCategory;
+  summary: string;
+  sourceLabel: string;
+  unlockRequirement: {
+    type: 'witness' | 'scrapbook' | 'always';
+    targetId?: string;
+    hint: string;
+  };
+  boardPos: { x: number; y: number }; // percentage (0-100) on the corkboard UI
+  pinColor: string;
+}
+
+export interface EvidenceConnectionRule {
+  id: string;
+  cardA: string;
+  cardB: string;
+  deductionTitle: string;
+  deductionText: string;
+}
+
+export interface BoxObstacle {
+  id: string;
+  kind: 'box';
+  minX: number;
+  maxX: number;
+  minZ: number;
+  maxZ: number;
+}
+
+export interface CircleObstacle {
+  id: string;
+  kind: 'circle';
+  x: number;
+  z: number;
+  radius: number;
+}
+
+export type RoomObstacle = BoxObstacle | CircleObstacle;
+
+export interface RoomBounds {
+  minX: number;
+  maxX: number;
+  minZ: number;
+  maxZ: number;
+}
+
+export interface NearbyTarget {
+  type: InteractiveStationType;
+  id: string;
+  label: string;
+  focusPosition: [number, number, number];
+  witness?: WitnessData;
 }
 
 export interface CharacterProps {
@@ -26,6 +132,8 @@ export interface CharacterProps {
   rotation?: [number, number, number] | number;
   scale?: number | [number, number, number];
   animationState?: AnimationState;
+  heldProp?: HeldPropType;
+  tintVariant?: 'default' | 'colleague';
   name?: string;
   role?: string;
   isPlayer?: boolean;
@@ -33,4 +141,17 @@ export interface CharacterProps {
   onClick?: () => void;
   onPointerOver?: () => void;
   onPointerOut?: () => void;
+}
+
+export interface GameProgressionState {
+  chapter: GameChapter;
+  interviewedWitnessIds: string[];
+  inspectedScrapbookPageIds: string[];
+  collectedClueIds: string[];
+  completedConnectionIds: string[];
+  puzzleSolved: boolean;
+  proposalOutcome: 'pending' | 'accepted' | 'declined';
+  notYetCount: number;
+  lastNotYetIndex: number | null;
+  datePhotoTaken: boolean;
 }

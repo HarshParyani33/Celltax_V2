@@ -2,63 +2,214 @@ import React, { useRef, useEffect, useState, useCallback } from 'react';
 import * as THREE from 'three';
 import { useFrame, useThree } from '@react-three/fiber';
 import { Character } from './Character';
-import { AnimationState, WitnessData } from '../../types/game';
-import { WITNESS_NPCS } from '../../data/witnessGameData';
+import type {
+  AnimationState,
+  NearbyTarget,
+  RoomBounds,
+  RoomObstacle,
+  WitnessData,
+} from '../../types/game';
+import {
+  COLLEAGUE_POSITION,
+  INVESTIGATION_ROOM_BOUNDS,
+  INVESTIGATION_ROOM_OBSTACLES,
+  STATION_COORDS,
+  WITNESS_NPCS,
+} from '../../data/witnessGameData';
+import { resolveMovementCollisions } from '../../utils/gameCollision';
 
-interface PlayerControllerProps {
-  onNearWitnessChange?: (witness: WitnessData | null) => void;
-  onInteractWitness?: (witness: WitnessData) => void;
-  isInteracting?: boolean;
+interface CameraOverride {
+  position: [number, number, number];
+  lookAt: [number, number, number];
 }
 
-// Collidable obstacles in the test room
-const OBSTACLES = [
-  // Central Compass Pedestal
-  { x: 0, z: 0, radius: 2.1 },
-  // Crate Cluster 1 (North-West)
-  { x: -3.5, z: 3.5, radius: 1.4 },
-  // Crate Cluster 2 (South-East)
-  { x: 4.0, z: -3.0, radius: 1.4 },
-  // 8 Witness NPC Pedestals
-  ...WITNESS_NPCS.map((w) => ({ x: w.position[0], z: w.position[2], radius: 1.25 })),
-];
+interface PlayerControllerProps {
+  initialPosition?: [number, number, number];
+  initialRotationY?: number;
+  bounds?: RoomBounds;
+  obstacles?: RoomObstacle[];
+  enableRoomStations?: boolean;
+  extraTargets?: NearbyTarget[];
+  isControlLocked?: boolean;
+  cameraOverride?: CameraOverride | null;
+  forcedAnimState?: AnimationState | null;
+  onNearTargetChange?: (target: NearbyTarget | null) => void;
+  onInteractTarget?: (target: NearbyTarget) => void;
+  onPositionUpdate?: (pos: [number, number, number]) => void;
+}
 
-const ROOM_RADIUS_LIMIT = 13.8;
-const PLAYER_COLLISION_RADIUS = 0.5;
+const PLAYER_COLLISION_RADIUS = 0.46;
 
 export const PlayerController: React.FC<PlayerControllerProps> = ({
-  onNearWitnessChange,
-  onInteractWitness,
-  isInteracting = false,
+  initialPosition = [0, 0, 1.8],
+  initialRotationY = Math.PI,
+  bounds = INVESTIGATION_ROOM_BOUNDS,
+  obstacles = INVESTIGATION_ROOM_OBSTACLES,
+  enableRoomStations = true,
+  extraTargets = [],
+  isControlLocked = false,
+  cameraOverride = null,
+  forcedAnimState = null,
+  onNearTargetChange,
+  onInteractTarget,
+  onPositionUpdate,
 }) => {
   const { camera, gl } = useThree();
 
-  // Position, velocity and rotation of the player
-  const playerPos = useRef(new THREE.Vector3(0, 0, 4));
-  const playerRotY = useRef(Math.PI);
+  // Direct Three.js ref for the rendered player group (mutated inside useFrame)
+  const playerGroupRef = useRef<THREE.Group>(null);
+
+  const playerPos = useRef(new THREE.Vector3(...initialPosition));
+  const playerRotY = useRef(initialRotationY);
   const [animState, setAnimState] = useState<AnimationState>('idle');
+  const lastAnimRef = useRef<AnimationState>('idle');
+  const lastReportedTargetKey = useRef<string | null>(null);
+  const interactCooldownRef = useRef<number>(0);
+
+  // Reusable vectors inside useFrame to eliminate allocations
+  const camTargetVec = useRef(new THREE.Vector3());
+  const lookTargetVec = useRef(new THREE.Vector3());
 
   // Input state
   const keys = useRef<{ [key: string]: boolean }>({});
   const isDragging = useRef(false);
   const previousMousePos = useRef({ x: 0, y: 0 });
 
-  // Camera spherical angles
-  const cameraAngleTheta = useRef(0); // Horizontal rotation around player
-  const cameraAnglePhi = useRef(0.45); // Vertical pitch angle (radians from horizon)
-  const cameraDistance = useRef(6.5); // Distance from player
+  // Third-person spherical orbit camera
+  const cameraAngleTheta = useRef(0);
+  const cameraAnglePhi = useRef(0.32);
+  const cameraDistance = useRef(5.6);
 
-  // Handle keyboard events
+  // Reset player position when scene changes initialPosition
+  useEffect(() => {
+    playerPos.current.set(...initialPosition);
+    playerRotY.current = initialRotationY;
+    if (playerGroupRef.current) {
+      playerGroupRef.current.position.set(...initialPosition);
+      playerGroupRef.current.rotation.y = initialRotationY;
+    }
+  }, [initialPosition[0], initialPosition[1], initialPosition[2], initialRotationY]);
+
+  // Nearest interactive object resolver
+  const findNearestTarget = useCallback((): NearbyTarget | null => {
+    const px = playerPos.current.x;
+    const pz = playerPos.current.z;
+
+    let best: NearbyTarget | null = null;
+    let bestDist = Infinity;
+
+    const consider = (candidate: NearbyTarget, tx: number, tz: number, maxRange: number) => {
+      const dx = px - tx;
+      const dz = pz - tz;
+      const d = Math.sqrt(dx * dx + dz * dz);
+      if (d <= maxRange && d < bestDist) {
+        bestDist = d;
+        best = candidate;
+      }
+    };
+
+    if (enableRoomStations) {
+      // Area A: Witness Desk Folders
+      consider(
+        {
+          type: 'witness_desk',
+          id: 'area-a-witness-desk',
+          label: 'Inspect Witness Desk & Folders',
+          focusPosition: [STATION_COORDS.witnessDesk[0], 1.1, STATION_COORDS.witnessDesk[2]],
+        },
+        STATION_COORDS.witnessDeskInteractPoint[0],
+        STATION_COORDS.witnessDeskInteractPoint[2],
+        2.3
+      );
+
+      // Area B: Scrapbook Table
+      consider(
+        {
+          type: 'scrapbook',
+          id: 'area-b-scrapbook-table',
+          label: 'Open Physical Scrapbook',
+          focusPosition: [STATION_COORDS.scrapbookTable[0], 1.0, STATION_COORDS.scrapbookTable[2]],
+        },
+        STATION_COORDS.scrapbookTable[0],
+        STATION_COORDS.scrapbookTable[2],
+        2.5
+      );
+
+      // Area C: Wall Evidence Corkboard
+      consider(
+        {
+          type: 'evidence_board',
+          id: 'area-c-evidence-board',
+          label: 'Inspect Evidence Board',
+          focusPosition: [STATION_COORDS.evidenceBoardWall[0], 2.0, STATION_COORDS.evidenceBoardWall[2]],
+        },
+        STATION_COORDS.evidenceBoardInteractPoint[0],
+        STATION_COORDS.evidenceBoardInteractPoint[2],
+        2.4
+      );
+
+      // Colleague Partner
+      consider(
+        {
+          type: 'colleague',
+          id: 'colleague-partner',
+          label: 'Talk to Colleague',
+          focusPosition: [COLLEAGUE_POSITION[0], 1.4, COLLEAGUE_POSITION[2]],
+        },
+        COLLEAGUE_POSITION[0],
+        COLLEAGUE_POSITION[2],
+        2.3
+      );
+
+      // All 8 Witness NPCs
+      for (const w of WITNESS_NPCS) {
+        consider(
+          {
+            type: 'witness',
+            id: w.id,
+            label: `Talk to ${w.displayName.split('(')[0].trim()}`,
+            focusPosition: [w.position[0], 1.35, w.position[2]],
+            witness: w as WitnessData,
+          },
+          w.position[0],
+          w.position[2],
+          2.25
+        );
+      }
+    }
+
+    for (const extra of extraTargets) {
+      consider(extra, extra.focusPosition[0], extra.focusPosition[2], 2.7);
+    }
+
+    return best;
+  }, [enableRoomStations, extraTargets]);
+
+  const nearestRef = useRef<NearbyTarget | null>(null);
+
+  // Keyboard listener (WASD, Arrows, Shift, E to interact)
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
+      // Ignore keyboard shortcuts if user is typing in an input
+      const tag = (e.target as HTMLElement)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+
       keys.current[e.code] = true;
 
-      // Handle 'E' for interaction
-      if (e.code === 'KeyE') {
-        // Find nearest witness
-        const nearest = findNearestWitness();
+      if (e.code === 'KeyE' && !isControlLocked && interactCooldownRef.current <= 0) {
+        const nearest = findNearestTarget();
         if (nearest) {
-          onInteractWitness?.(nearest);
+          interactCooldownRef.current = 0.35;
+          // Turn player toward interacted object immediately
+          const dx = nearest.focusPosition[0] - playerPos.current.x;
+          const dz = nearest.focusPosition[2] - playerPos.current.z;
+          if (Math.abs(dx) + Math.abs(dz) > 0.01) {
+            playerRotY.current = Math.atan2(dx, dz);
+            if (playerGroupRef.current) {
+              playerGroupRef.current.rotation.y = playerRotY.current;
+            }
+          }
+          onInteractTarget?.(nearest);
         }
       }
     };
@@ -67,15 +218,22 @@ export const PlayerController: React.FC<PlayerControllerProps> = ({
       keys.current[e.code] = false;
     };
 
+    const handleBlur = () => {
+      keys.current = {};
+      isDragging.current = false;
+    };
+
     window.addEventListener('keydown', handleKeyDown);
     window.addEventListener('keyup', handleKeyUp);
+    window.addEventListener('blur', handleBlur);
     return () => {
       window.removeEventListener('keydown', handleKeyDown);
       window.removeEventListener('keyup', handleKeyUp);
+      window.removeEventListener('blur', handleBlur);
     };
-  }, [onInteractWitness]);
+  }, [findNearestTarget, isControlLocked, onInteractTarget]);
 
-  // Handle mouse camera orbit drag
+  // Mouse camera orbit drag + zoom
   useEffect(() => {
     const canvas = gl.domElement;
 
@@ -91,7 +249,7 @@ export const PlayerController: React.FC<PlayerControllerProps> = ({
       previousMousePos.current = { x: e.clientX, y: e.clientY };
 
       cameraAngleTheta.current -= dx * 0.007;
-      cameraAnglePhi.current = Math.max(0.15, Math.min(1.2, cameraAnglePhi.current + dy * 0.005));
+      cameraAnglePhi.current = Math.max(0.18, Math.min(1.15, cameraAnglePhi.current + dy * 0.005));
     };
 
     const handleMouseUp = () => {
@@ -99,7 +257,7 @@ export const PlayerController: React.FC<PlayerControllerProps> = ({
     };
 
     const handleWheel = (e: WheelEvent) => {
-      cameraDistance.current = Math.max(3.5, Math.min(12, cameraDistance.current + e.deltaY * 0.005));
+      cameraDistance.current = Math.max(3.6, Math.min(10.5, cameraDistance.current + e.deltaY * 0.004));
     };
 
     canvas.addEventListener('mousedown', handleMouseDown);
@@ -115,52 +273,54 @@ export const PlayerController: React.FC<PlayerControllerProps> = ({
     };
   }, [gl]);
 
-  // Find nearest witness within range
-  const findNearestWitness = useCallback((): WitnessData | null => {
-    let nearest: WitnessData | null = null;
-    let minDist = 2.8;
-
-    for (const w of WITNESS_NPCS) {
-      const dx = playerPos.current.x - w.position[0];
-      const dz = playerPos.current.z - w.position[2];
-      const dist = Math.sqrt(dx * dx + dz * dz);
-      if (dist < minDist) {
-        minDist = dist;
-        nearest = w;
-      }
+  // Clear pressed keys whenever controls become locked
+  useEffect(() => {
+    if (isControlLocked) {
+      keys.current = {};
     }
-    return nearest;
-  }, []);
+  }, [isControlLocked]);
 
-  // Frame update: Movement, collisions, camera tracking, and animation states
-  useFrame((_, delta) => {
-    // Determine movement direction from input
+  // Main 60fps simulation & camera loop: updates Three.js refs directly!
+  useFrame((_, rawDelta) => {
+    const delta = Math.min(rawDelta, 0.05);
+    if (interactCooldownRef.current > 0) {
+      interactCooldownRef.current -= delta;
+    }
+
     let moveForward = 0;
     let moveRight = 0;
 
-    if (keys.current['KeyW'] || keys.current['ArrowUp']) moveForward += 1;
-    if (keys.current['KeyS'] || keys.current['ArrowDown']) moveForward -= 1;
-    if (keys.current['KeyA'] || keys.current['ArrowLeft']) moveRight -= 1;
-    if (keys.current['KeyD'] || keys.current['ArrowRight']) moveRight += 1;
-
-    const isRunning = keys.current['ShiftLeft'] || keys.current['ShiftRight'];
-    const isMoving = moveForward !== 0 || moveRight !== 0;
-
-    // Determine target animation state
-    let targetAnim: AnimationState = 'idle';
-    if (isInteracting) {
-      targetAnim = 'interact';
-    } else if (isMoving) {
-      targetAnim = isRunning ? 'run' : 'walk';
+    if (!isControlLocked) {
+      if (keys.current['KeyW'] || keys.current['ArrowUp']) moveForward += 1;
+      if (keys.current['KeyS'] || keys.current['ArrowDown']) moveForward -= 1;
+      if (keys.current['KeyA'] || keys.current['ArrowLeft']) moveRight -= 1;
+      if (keys.current['KeyD'] || keys.current['ArrowRight']) moveRight += 1;
     }
-    setAnimState(targetAnim);
 
-    if (isMoving && !isInteracting) {
-      // Calculate movement vector relative to camera horizontal angle
-      const speed = isRunning ? 7.2 : 3.8;
+    const isRunning = Boolean(keys.current['ShiftLeft'] || keys.current['ShiftRight']);
+    const isMoving = !isControlLocked && (moveForward !== 0 || moveRight !== 0);
+
+    let targetAnim: AnimationState = forcedAnimState ?? 'idle';
+    if (!forcedAnimState) {
+      if (isControlLocked) {
+        targetAnim = 'interact';
+      } else if (isMoving) {
+        targetAnim = isRunning ? 'run' : 'walk';
+      } else {
+        targetAnim = 'idle';
+      }
+    }
+
+    if (targetAnim !== lastAnimRef.current) {
+      lastAnimRef.current = targetAnim;
+      setAnimState(targetAnim);
+    }
+
+    if (isMoving) {
+      const speed = isRunning ? 6.8 : 3.9;
       const camTheta = cameraAngleTheta.current;
 
-      // Camera forward and right directions on the horizontal XZ plane
+      // Movement basis derived from camera horizontal yaw
       const camForwardX = Math.sin(camTheta);
       const camForwardZ = -Math.cos(camTheta);
       const camRightX = Math.cos(camTheta);
@@ -171,45 +331,26 @@ export const PlayerController: React.FC<PlayerControllerProps> = ({
       const len = Math.sqrt(dirX * dirX + dirZ * dirZ);
 
       if (len > 0.001) {
-        const normDirX = dirX / len;
-        const normDirZ = dirZ / len;
+        const normX = dirX / len;
+        const normZ = dirZ / len;
 
-        // Proposed position delta
-        let nextX = playerPos.current.x + normDirX * speed * delta;
-        let nextZ = playerPos.current.z + normDirZ * speed * delta;
+        const nextX = playerPos.current.x + normX * speed * delta;
+        const nextZ = playerPos.current.z + normZ * speed * delta;
 
-        // 1. Boundary circle collision (sliding along room perimeter)
-        const distFromCenter = Math.sqrt(nextX * nextX + nextZ * nextZ);
-        if (distFromCenter > ROOM_RADIUS_LIMIT) {
-          const factor = ROOM_RADIUS_LIMIT / distFromCenter;
-          nextX *= factor;
-          nextZ *= factor;
-        }
+        // Resolve room boundary & furniture AABB/circle collisions
+        const resolved = resolveMovementCollisions(
+          nextX,
+          nextZ,
+          PLAYER_COLLISION_RADIUS,
+          bounds,
+          obstacles
+        );
 
-        // 2. Obstacle circle collisions (sliding response)
-        for (const obs of OBSTACLES) {
-          const minDist = obs.radius + PLAYER_COLLISION_RADIUS;
-          const ox = nextX - obs.x;
-          const oz = nextZ - obs.z;
-          const distSq = ox * ox + oz * oz;
+        playerPos.current.x = resolved.x;
+        playerPos.current.z = resolved.z;
 
-          if (distSq < minDist * minDist) {
-            const dist = Math.sqrt(distSq);
-            if (dist > 0.0001) {
-              const pushX = (ox / dist) * (minDist - dist);
-              const pushZ = (oz / dist) * (minDist - dist);
-              nextX += pushX;
-              nextZ += pushZ;
-            }
-          }
-        }
-
-        playerPos.current.x = nextX;
-        playerPos.current.z = nextZ;
-
-        // Smoothly rotate character towards movement direction
-        const targetRotY = Math.atan2(normDirX, normDirZ);
-        // Shortest angular distance lerp
+        // Smoothly rotate player toward direction of movement
+        const targetRotY = Math.atan2(normX, normZ);
         let diff = targetRotY - playerRotY.current;
         while (diff > Math.PI) diff -= Math.PI * 2;
         while (diff < -Math.PI) diff += Math.PI * 2;
@@ -217,30 +358,67 @@ export const PlayerController: React.FC<PlayerControllerProps> = ({
       }
     }
 
-    // Check nearest witness and update notification
-    const nearWitness = findNearestWitness();
-    onNearWitnessChange?.(nearWitness);
+    // Mutate Three.js group directly every frame (never relies on React rerenders)
+    if (playerGroupRef.current) {
+      playerGroupRef.current.position.copy(playerPos.current);
+      playerGroupRef.current.rotation.y = playerRotY.current;
+    }
 
-    // Smoothly update camera to orbit and track player
-    const targetCamX =
-      playerPos.current.x -
-      Math.sin(cameraAngleTheta.current) * Math.cos(cameraAnglePhi.current) * cameraDistance.current;
-    const targetCamY =
-      playerPos.current.y + 1.2 + Math.sin(cameraAnglePhi.current) * cameraDistance.current;
-    const targetCamZ =
-      playerPos.current.z +
-      Math.cos(cameraAngleTheta.current) * Math.cos(cameraAnglePhi.current) * cameraDistance.current;
+    if (typeof window !== 'undefined') {
+      (window as unknown as { __ADVENTURE_DEBUG__?: unknown }).__ADVENTURE_DEBUG__ = {
+        x: Number(playerPos.current.x.toFixed(3)),
+        z: Number(playerPos.current.z.toFixed(3)),
+        rotY: Number(playerRotY.current.toFixed(3)),
+        anim: lastAnimRef.current,
+      };
+    }
 
-    camera.position.lerp(new THREE.Vector3(targetCamX, targetCamY, targetCamZ), 0.1);
-    camera.lookAt(playerPos.current.x, playerPos.current.y + 1.2, playerPos.current.z);
+    onPositionUpdate?.([playerPos.current.x, playerPos.current.y, playerPos.current.z]);
+
+    // Check nearby interactive station / witness
+    const nearby = isControlLocked ? null : findNearestTarget();
+    nearestRef.current = nearby;
+    const nextKey = nearby ? nearby.id : null;
+    if (nextKey !== lastReportedTargetKey.current) {
+      lastReportedTargetKey.current = nextKey;
+      onNearTargetChange?.(nearby);
+    }
+
+    // Smooth camera update: either locked to cameraOverride (inspection/dialogue) or orbits player
+    if (cameraOverride) {
+      camTargetVec.current.set(...cameraOverride.position);
+      lookTargetVec.current.set(...cameraOverride.lookAt);
+      camera.position.lerp(camTargetVec.current, Math.min(1, delta * 5.5));
+      camera.lookAt(lookTargetVec.current);
+    } else {
+      const targetCamX =
+        playerPos.current.x -
+        Math.sin(cameraAngleTheta.current) * Math.cos(cameraAnglePhi.current) * cameraDistance.current;
+      const targetCamY =
+        playerPos.current.y + 1.35 + Math.sin(cameraAnglePhi.current) * cameraDistance.current;
+      const targetCamZ =
+        playerPos.current.z +
+        Math.cos(cameraAngleTheta.current) * Math.cos(cameraAnglePhi.current) * cameraDistance.current;
+
+      // Clamp camera inside enclosed room boundaries so it doesn't clip behind walls
+      const clampedCamX = Math.max(bounds.minX + 0.35, Math.min(bounds.maxX - 0.35, targetCamX));
+      const clampedCamZ = Math.max(bounds.minZ + 0.35, Math.min(bounds.maxZ - 0.35, targetCamZ));
+
+      camTargetVec.current.set(clampedCamX, targetCamY, clampedCamZ);
+      camera.position.lerp(camTargetVec.current, Math.min(1, delta * 8.0));
+      camera.lookAt(playerPos.current.x, playerPos.current.y + 1.25, playerPos.current.z);
+    }
   });
 
   return (
-    <group position={[playerPos.current.x, 0, playerPos.current.z]}>
+    <group
+      ref={playerGroupRef}
+      name="playableInvestigator"
+      position={initialPosition}
+      rotation={[0, initialRotationY, 0]}
+    >
       <Character
         modelPath="/models/characters/player_investigator.glb"
-        position={[0, 0, 0]}
-        rotation={[0, playerRotY.current, 0]}
         animationState={animState}
         isPlayer={true}
         name="Investigator"
