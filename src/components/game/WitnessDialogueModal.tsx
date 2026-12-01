@@ -14,7 +14,6 @@ import {
 } from 'lucide-react';
 import type { WitnessData } from '../../types/game';
 import { WITNESS_NPCS } from '../../data/witnessGameData';
-import { STORYBOOK_WITNESS_SPRITES } from '../../data/storybookAssets';
 import { soundFx } from '../../utils/audio';
 
 interface WitnessDialogueModalProps {
@@ -26,30 +25,55 @@ interface WitnessDialogueModalProps {
   onClose: () => void;
 }
 
-const IllustratedWitnessPortrait: React.FC<{ witness: WitnessData; animated?: boolean }> = ({
-  witness,
-  animated = false,
-}) => {
-  const spriteSrc = witness.spriteUrl || STORYBOOK_WITNESS_SPRITES[witness.index];
-  if (spriteSrc) {
-    return (
-      <div
-        className="w-full h-full flex items-end justify-center pt-2 overflow-hidden"
-        style={{
-          background: `radial-gradient(circle at 50% 45%, ${witness.accentColor}28, #f5ede2 80%)`,
-        }}
-      >
-        <motion.img
-          src={spriteSrc}
-          alt={witness.displayName}
-          animate={animated ? { y: [0, -4, 0] } : undefined}
-          transition={animated ? { duration: 1.8, repeat: Infinity, ease: 'easeInOut' } : undefined}
-          className="h-[94%] w-auto object-contain object-bottom drop-shadow-md select-none"
-        />
-      </div>
-    );
-  }
-  return null;
+const StylizedPortraitSVG: React.FC<{ witness: WitnessData }> = ({ witness }) => {
+  const hasCap = /cap/i.test(witness.accessoryLabel);
+  const hasBeanie = /beanie/i.test(witness.accessoryLabel);
+  const hasGlasses = /glasses/i.test(witness.accessoryLabel);
+  const hasScarf = /scarf/i.test(witness.accessoryLabel);
+
+  return (
+    <svg viewBox="0 0 120 120" className="w-full h-full bg-[#f5ede2]">
+      {/* Soft circular backdrop */}
+      <circle cx="60" cy="60" r="52" fill={witness.accentColor} fillOpacity="0.18" />
+      {/* Jacket Shoulders */}
+      <path d="M22 115 C24 82, 96 82, 98 115 Z" fill={witness.accentColor} />
+      {/* Scarf if any */}
+      {hasScarf && (
+        <rect x="38" y="78" width="44" height="14" rx="7" fill="#e9b95e" />
+      )}
+      {/* Neck & Head */}
+      <rect x="52" y="68" width="16" height="16" rx="4" fill="#f3ccb0" />
+      <circle cx="60" cy="52" r="24" fill="#f3ccb0" />
+      {/* Hair Base */}
+      <path d="M36 48 C36 28, 84 28, 84 48 C82 38, 38 38, 36 48 Z" fill="#4a3529" />
+      {/* Eyes */}
+      <circle cx="51" cy="52" r="2.8" fill="#2d2016" />
+      <circle cx="69" cy="52" r="2.8" fill="#2d2016" />
+      {/* Glasses */}
+      {hasGlasses && (
+        <g stroke="#38261e" strokeWidth="2.2" fill="none">
+          <circle cx="51" cy="52" r="7" />
+          <circle cx="69" cy="52" r="7" />
+          <line x1="58" y1="52" x2="62" y2="52" />
+        </g>
+      )}
+      {/* Warm Smile */}
+      <path d="M53 62 Q60 68 67 62" stroke="#8b3a2b" strokeWidth="2.5" fill="none" strokeLinecap="round" />
+      {/* Cap or Beanie */}
+      {hasCap && (
+        <g>
+          <path d="M35 38 C35 20, 85 20, 85 38 Z" fill={witness.accentColor} />
+          <path d="M35 37 L92 39 L84 44 L36 41 Z" fill="#38261e" />
+        </g>
+      )}
+      {hasBeanie && (
+        <g>
+          <path d="M36 38 C36 16, 84 16, 84 38 Z" fill={witness.accentColor} />
+          <circle cx="60" cy="17" r="6" fill="#fdfbf7" />
+        </g>
+      )}
+    </svg>
+  );
 };
 
 export const WitnessDialogueModal: React.FC<WitnessDialogueModalProps> = ({
@@ -192,8 +216,8 @@ export const WitnessDialogueModal: React.FC<WitnessDialogueModalProps> = ({
                           )}
                         </div>
 
-                        <div className="w-20 h-24 rounded-xl overflow-hidden border border-[#d8c8b4] mx-auto">
-                          <IllustratedWitnessPortrait witness={w} />
+                        <div className="w-16 h-16 rounded-xl overflow-hidden border border-[#d8c8b4] mx-auto">
+                          <StylizedPortraitSVG witness={w} />
                         </div>
 
                         <div>
@@ -221,8 +245,8 @@ export const WitnessDialogueModal: React.FC<WitnessDialogueModalProps> = ({
               {/* Left Column: Portrait & Metadata */}
               <div className="md:col-span-4 space-y-4">
                 <div className="p-3 bg-white rounded-2xl border-2 border-[#d8c8b4] shadow-sm space-y-2">
-                  <div className="aspect-[4/5] rounded-xl overflow-hidden border border-[#e8dcce]">
-                    <IllustratedWitnessPortrait witness={activeWitness} animated={!isLastLine} />
+                  <div className="aspect-square rounded-xl overflow-hidden border border-[#e8dcce]">
+                    <StylizedPortraitSVG witness={activeWitness} />
                   </div>
                   <div className="text-center pt-1">
                     <div className="font-editorial font-bold text-base text-[#38261e]">
