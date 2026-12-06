@@ -33,6 +33,10 @@ interface PlayerControllerProps {
   isControlLocked?: boolean;
   cameraOverride?: CameraOverride | null;
   forcedAnimState?: AnimationState | null;
+  externalPosRef?: React.MutableRefObject<THREE.Vector3>;
+  externalRotRef?: React.MutableRefObject<number>;
+  companionPosRef?: React.MutableRefObject<THREE.Vector3>;
+  puzzleSolved?: boolean;
   onNearTargetChange?: (target: NearbyTarget | null) => void;
   onInteractTarget?: (target: NearbyTarget) => void;
   onPositionUpdate?: (pos: [number, number, number]) => void;
@@ -50,6 +54,10 @@ export const PlayerController: React.FC<PlayerControllerProps> = ({
   isControlLocked = false,
   cameraOverride = null,
   forcedAnimState = null,
+  externalPosRef,
+  externalRotRef,
+  companionPosRef,
+  puzzleSolved = false,
   onNearTargetChange,
   onInteractTarget,
   onPositionUpdate,
@@ -80,15 +88,34 @@ export const PlayerController: React.FC<PlayerControllerProps> = ({
   const cameraAnglePhi = useRef(0.32);
   const cameraDistance = useRef(5.6);
 
-  // Reset player position when scene changes initialPosition
+  // Reset player position & snap third-person camera behind spawn when scene changes
   useEffect(() => {
     playerPos.current.set(...initialPosition);
     playerRotY.current = initialRotationY;
+    // Align camera yaw to face in the player's initial direction (facing -Z => theta = 0, facing +Z => theta = PI)
+    cameraAngleTheta.current = initialRotationY - Math.PI;
+    if (externalPosRef) externalPosRef.current.set(...initialPosition);
+    if (externalRotRef) externalRotRef.current = initialRotationY;
     if (playerGroupRef.current) {
       playerGroupRef.current.position.set(...initialPosition);
       playerGroupRef.current.rotation.y = initialRotationY;
     }
-  }, [initialPosition[0], initialPosition[1], initialPosition[2], initialRotationY]);
+
+    const theta = cameraAngleTheta.current;
+    const phi = cameraAnglePhi.current;
+    const dist = cameraDistance.current;
+    const snapX = Math.max(
+      bounds.minX + 0.35,
+      Math.min(bounds.maxX - 0.35, initialPosition[0] - Math.sin(theta) * Math.cos(phi) * dist)
+    );
+    const snapY = initialPosition[1] + 1.35 + Math.sin(phi) * dist;
+    const snapZ = Math.max(
+      bounds.minZ + 0.35,
+      Math.min(bounds.maxZ - 0.35, initialPosition[2] + Math.cos(theta) * Math.cos(phi) * dist)
+    );
+    camera.position.set(snapX, snapY, snapZ);
+    camera.lookAt(initialPosition[0], initialPosition[1] + 1.25, initialPosition[2]);
+  }, [initialPosition[0], initialPosition[1], initialPosition[2], initialRotationY, externalPosRef, externalRotRef, camera, bounds]);
 
   // Nearest interactive object resolver
   const findNearestTarget = useCallback((): NearbyTarget | null => {
@@ -148,20 +175,7 @@ export const PlayerController: React.FC<PlayerControllerProps> = ({
         2.4
       );
 
-      // Colleague Partner
-      consider(
-        {
-          type: 'colleague',
-          id: 'colleague-partner',
-          label: 'Talk to Colleague',
-          focusPosition: [COLLEAGUE_POSITION[0], 1.4, COLLEAGUE_POSITION[2]],
-        },
-        COLLEAGUE_POSITION[0],
-        COLLEAGUE_POSITION[2],
-        2.3
-      );
-
-      // All 8 Witness NPCs
+      // All Witness NPCs (prioritized alongside stations over shoulder companion)
       for (const w of WITNESS_NPCS) {
         consider(
           {
@@ -176,6 +190,23 @@ export const PlayerController: React.FC<PlayerControllerProps> = ({
           2.25
         );
       }
+
+      // Companion Partner (higher interaction range once puzzle is solved; avoids stealing [E] while following at 1.42m)
+      if (!best) {
+        const cx = companionPosRef ? companionPosRef.current.x : COLLEAGUE_POSITION[0];
+        const cz = companionPosRef ? companionPosRef.current.z : COLLEAGUE_POSITION[2];
+        consider(
+          {
+            type: 'colleague',
+            id: 'colleague-partner',
+            label: puzzleSolved ? 'Talk to Partner (Urgent!)' : 'Talk to Partner',
+            focusPosition: [cx, 1.4, cz],
+          },
+          cx,
+          cz,
+          puzzleSolved ? 2.65 : 1.18
+        );
+      }
     }
 
     for (const extra of extraTargets) {
@@ -183,7 +214,7 @@ export const PlayerController: React.FC<PlayerControllerProps> = ({
     }
 
     return best;
-  }, [enableRoomStations, extraTargets]);
+  }, [enableRoomStations, extraTargets, companionPosRef, puzzleSolved]);
 
   const nearestRef = useRef<NearbyTarget | null>(null);
 
@@ -337,13 +368,26 @@ export const PlayerController: React.FC<PlayerControllerProps> = ({
         const nextX = playerPos.current.x + normX * speed * delta;
         const nextZ = playerPos.current.z + normZ * speed * delta;
 
-        // Resolve room boundary & furniture AABB/circle collisions
+        // Resolve room boundary & furniture AABB/circle collisions + dynamic companion circle
+        const frameObstacles: RoomObstacle[] = companionPosRef
+          ? [
+              ...obstacles,
+              {
+                id: 'live-companion',
+                kind: 'circle',
+                x: companionPosRef.current.x,
+                z: companionPosRef.current.z,
+                radius: 0.42,
+              },
+            ]
+          : obstacles;
+
         const resolved = resolveMovementCollisions(
           nextX,
           nextZ,
           PLAYER_COLLISION_RADIUS,
           bounds,
-          obstacles
+          frameObstacles
         );
 
         playerPos.current.x = resolved.x;
@@ -358,7 +402,9 @@ export const PlayerController: React.FC<PlayerControllerProps> = ({
       }
     }
 
-    // Mutate Three.js group directly every frame (never relies on React rerenders)
+    // Sync optional external shared refs & mutate Three.js group directly every frame
+    if (externalPosRef) externalPosRef.current.copy(playerPos.current);
+    if (externalRotRef) externalRotRef.current = playerRotY.current;
     if (playerGroupRef.current) {
       playerGroupRef.current.position.copy(playerPos.current);
       playerGroupRef.current.rotation.y = playerRotY.current;

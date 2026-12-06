@@ -1,8 +1,6 @@
 import React from 'react';
 import { Html, Line } from '@react-three/drei';
-import { Character } from './Character';
 import {
-  COLLEAGUE_POSITION,
   EVIDENCE_BOARD_CARDS,
   EVIDENCE_CONNECTION_RULES,
   STATION_COORDS,
@@ -14,7 +12,6 @@ interface InvestigationRoomEnvironmentProps {
   nearbyTargetId: string | null;
   completedConnectionIds: string[];
   puzzleSolved: boolean;
-  isColleagueTalking: boolean;
   showLabels?: boolean;
   onSelectStation: (station: InteractiveStationType) => void;
 }
@@ -23,14 +20,12 @@ export const InvestigationRoomEnvironment: React.FC<InvestigationRoomEnvironment
   nearbyTargetId,
   completedConnectionIds,
   puzzleSolved,
-  isColleagueTalking,
   showLabels = true,
   onSelectStation,
 }) => {
   const isDeskNear = nearbyTargetId === 'area-a-witness-desk';
   const isScrapbookNear = nearbyTargetId === 'area-b-scrapbook-table';
   const isBoardNear = nearbyTargetId === 'area-c-evidence-board';
-  const isColleagueNear = nearbyTargetId === 'colleague-partner';
 
   // Map 2D board percentages onto 3D coordinates of the North Wall Corkboard
   const boardPosTo3D = (xPct: number, yPct: number): [number, number, number] => {
@@ -576,44 +571,7 @@ export const InvestigationRoomEnvironment: React.FC<InvestigationRoomEnvironment
       </group>
 
       {/* =========================================================
-          COLLEAGUE NPC (Your Partner Character)
-      ========================================================= */}
-      <group position={COLLEAGUE_POSITION} name="colleaguePartner">
-        <Character
-          modelPath="/models/characters/player_investigator.glb"
-          characterVariation="boy_investigator"
-          rotation={[0, 0.45, 0]}
-          animationState={isColleagueTalking ? 'talk' : puzzleSolved ? 'wave' : 'idle'}
-          isHighlighted={isColleagueNear || puzzleSolved}
-          onClick={() => onSelectStation('colleague')}
-        />
-        {showLabels && (
-          <Html position={[0, 2.38, 0]} center zIndexRange={[10, 0]}>
-            <button
-              type="button"
-              onClick={() => onSelectStation('colleague')}
-              className={`px-2.5 py-1 rounded-full text-[10px] font-mono font-bold whitespace-nowrap shadow-md transition-all cursor-pointer flex items-center space-x-1.5 ${
-                puzzleSolved
-                  ? 'bg-[#d4af37] text-[#38261e] border-2 border-[#8b3a2b] scale-110 animate-pulse'
-                  : isColleagueNear
-                  ? 'bg-[#8b3a2b] text-[#faf6f0] border-2 border-[#d4af37] scale-105'
-                  : 'bg-[#fdfbf7]/95 text-[#38261e] border border-[#3f5b76]'
-              }`}
-            >
-              <span className="w-2 h-2 rounded-full bg-[#3f5b76]" />
-              <span>{puzzleSolved ? 'PARTNER: WAIT—!' : 'PARTNER (COLLEAGUE)'}</span>
-              {isColleagueNear && (
-                <span className="bg-[#d4af37] text-[#38261e] px-1.5 py-0.5 rounded text-[9px] font-black">
-                  [E]
-                </span>
-              )}
-            </button>
-          </Html>
-        )}
-      </group>
-
-      {/* =========================================================
-          COZY LOUNGE & STORYTELLING FURNITURE
+          COZY LOUNGE & STORYTELLING FURNITURE (Partner rendered dynamically via CompanionController)
       ========================================================= */}
       {/* South-West Reading Sofa */}
       <group position={[-6.2, 0, 4.75]} rotation={[0, Math.PI, 0]}>

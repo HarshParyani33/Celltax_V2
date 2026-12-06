@@ -14,6 +14,7 @@ export type HeldPropType = 'none' | 'bouquet' | 'alt_bouquet' | 'camera' | 'note
 
 export type GameChapter =
   | 'intro'
+  | 'hallway'
   | 'investigation'
   | 'colleague_alert'
   | 'car_cutscene'
@@ -44,6 +45,8 @@ export interface WitnessData {
     title: string;
     duration: string;
     transcript: string;
+    audioUrl?: string;
+    speakerCue?: string;
   };
   associatedScrapbookPageId: string;
   associatedBoardCardId: string;

@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   X,
@@ -11,6 +11,7 @@ import {
   ArrowRight,
   ChevronRight,
   Heart,
+  RotateCcw,
 } from 'lucide-react';
 import type { WitnessData } from '../../types/game';
 import { WITNESS_NPCS } from '../../data/witnessGameData';
@@ -86,11 +87,40 @@ export const WitnessDialogueModal: React.FC<WitnessDialogueModalProps> = ({
 }) => {
   const [lineIndex, setLineIndex] = useState(0);
   const [showVoiceTranscript, setShowVoiceTranscript] = useState(false);
+  const [isPlayingVoice, setIsPlayingVoice] = useState(false);
+  const [voiceReplayCount, setVoiceReplayCount] = useState(0);
+  const voiceTimerRef = useRef<number | null>(null);
+  const audioRef = useRef<HTMLAudioElement | null>(null);
 
-  // Reset line index when switching witness
+  const stopVoicePlayback = () => {
+    if (voiceTimerRef.current !== null) {
+      window.clearTimeout(voiceTimerRef.current);
+      voiceTimerRef.current = null;
+    }
+    if (audioRef.current) {
+      audioRef.current.pause();
+      audioRef.current.currentTime = 0;
+    }
+    setIsPlayingVoice(false);
+  };
+
   useEffect(() => {
+    return () => {
+      if (voiceTimerRef.current !== null) {
+        window.clearTimeout(voiceTimerRef.current);
+      }
+      if (audioRef.current) {
+        audioRef.current.pause();
+      }
+    };
+  }, []);
+
+  // Reset line index & voice note state when switching witness
+  useEffect(() => {
+    stopVoicePlayback();
     setLineIndex(0);
     setShowVoiceTranscript(false);
+    setVoiceReplayCount(0);
     if (activeWitness) {
       onMarkInterviewed(activeWitness);
     }
@@ -134,7 +164,7 @@ export const WitnessDialogueModal: React.FC<WitnessDialogueModalProps> = ({
             <span>
               {activeWitness
                 ? `WITNESS DOSSIER #0${activeWitness.index} // ${activeWitness.locationInRoom.toUpperCase()}`
-                : 'AREA A — WITNESS INVESTIGATION DESK (8 PHYSICAL FOLDERS)'}
+                : `AREA A — WITNESS INVESTIGATION DESK (${WITNESS_NPCS.length} PHYSICAL FOLDERS)`}
             </span>
           </div>
           <div className="flex items-center space-x-2">
@@ -147,7 +177,7 @@ export const WitnessDialogueModal: React.FC<WitnessDialogueModalProps> = ({
                 }}
                 className="px-3 py-1 rounded-full bg-[#fdfbf7] border border-[#d8c8b4] text-[11px] font-mono text-[#6d5b52] hover:text-[#38261e]"
               >
-                ALL 8 FOLDERS
+                ALL {WITNESS_NPCS.length} FOLDERS
               </button>
             )}
             <button
@@ -179,11 +209,11 @@ export const WitnessDialogueModal: React.FC<WitnessDialogueModalProps> = ({
                   </p>
                 </div>
                 <span className="px-3 py-1 rounded-full bg-[#eef3ea] border border-[#9caf88] text-[#3b5239] text-xs font-mono font-bold">
-                  {interviewedIds.length} / 8 INTERVIEWED
+                  {interviewedIds.length} / {WITNESS_NPCS.length} INTERVIEWED
                 </span>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
                 {WITNESS_NPCS.map((w) => {
                   const done = interviewedIds.includes(w.id);
                   return (
@@ -270,25 +300,73 @@ export const WitnessDialogueModal: React.FC<WitnessDialogueModalProps> = ({
                   </div>
                 </div>
 
-                {/* Optional Voice Note */}
-                <div className="p-3.5 rounded-2xl bg-[#eef3ea] border border-[#9caf88]/50 space-y-2">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      soundFx.playInspect();
-                      setShowVoiceTranscript(!showVoiceTranscript);
-                    }}
-                    className="w-full flex items-center justify-between text-xs font-mono font-bold text-[#3b5239]"
-                  >
-                    <span className="flex items-center space-x-1.5">
-                      <Volume2 className="w-4 h-4" />
+                {/* Optional Voice Note + Replay Controls */}
+                <div className="p-3.5 rounded-2xl bg-[#eef3ea] border border-[#9caf88]/50 space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="flex items-center space-x-1.5 text-xs font-mono font-bold text-[#3b5239]">
+                      <Volume2 className={`w-4 h-4 ${isPlayingVoice ? 'animate-pulse text-[#8b3a2b]' : ''}`} />
                       <span>VOICE NOTE ({activeWitness.optionalVoiceNote.duration})</span>
                     </span>
-                    <span>{showVoiceTranscript ? 'HIDE' : 'PLAY'}</span>
-                  </button>
+                    <div className="flex items-center space-x-1.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (isPlayingVoice) {
+                            soundFx.playKeypress();
+                            stopVoicePlayback();
+                          } else {
+                            soundFx.playInspect();
+                            setShowVoiceTranscript(true);
+                            setIsPlayingVoice(true);
+                            setVoiceReplayCount((c) => c + 1);
+                            if (voiceTimerRef.current !== null) {
+                              window.clearTimeout(voiceTimerRef.current);
+                            }
+                            voiceTimerRef.current = window.setTimeout(() => {
+                              setIsPlayingVoice(false);
+                              voiceTimerRef.current = null;
+                            }, 3200);
+                          }
+                        }}
+                        className="px-2.5 py-1 rounded-full bg-[#3b5239] hover:bg-[#2d402b] text-[#faf6f0] text-[10px] font-mono font-bold flex items-center space-x-1"
+                      >
+                        {isPlayingVoice ? (
+                          <span>STOP</span>
+                        ) : voiceReplayCount > 0 ? (
+                          <>
+                            <RotateCcw className="w-3 h-3" />
+                            <span>REPLAY</span>
+                          </>
+                        ) : (
+                          <span>PLAY</span>
+                        )}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          soundFx.playKeypress();
+                          setShowVoiceTranscript((v) => !v);
+                        }}
+                        className="px-2 py-1 rounded-full bg-white/80 border border-[#9caf88]/60 text-[10px] font-mono font-bold text-[#3b5239]"
+                      >
+                        {showVoiceTranscript ? 'HIDE' : 'TEXT'}
+                      </button>
+                    </div>
+                  </div>
+                  <div className="text-[10px] font-mono text-[#5c6f59] flex items-center justify-between gap-2">
+                    <span className="truncate">{activeWitness.optionalVoiceNote.title}</span>
+                    {isPlayingVoice && (
+                      <span className="text-[#8b3a2b] font-bold shrink-0">PLAYING...</span>
+                    )}
+                  </div>
                   {showVoiceTranscript && (
-                    <div className="text-xs italic font-serif text-[#38261e] bg-white/80 p-2.5 rounded-xl border border-[#9caf88]/30">
-                      {activeWitness.optionalVoiceNote.transcript}
+                    <div className="text-xs italic font-serif text-[#38261e] bg-white/85 p-2.5 rounded-xl border border-[#9caf88]/30 space-y-1">
+                      {activeWitness.optionalVoiceNote.speakerCue && (
+                        <div className="not-italic text-[10px] font-mono text-[#6d5b52]">
+                          [{activeWitness.optionalVoiceNote.speakerCue}]
+                        </div>
+                      )}
+                      <p>{activeWitness.optionalVoiceNote.transcript}</p>
                     </div>
                   )}
                 </div>

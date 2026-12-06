@@ -5,6 +5,15 @@ import type {
   GameProgressionState,
 } from '../types/game';
 
+export const REQUIRED_WITNESS_IDS = [
+  'witness-01',
+  'witness-02',
+  'witness-03',
+  'witness-04',
+  'witness-05',
+  'witness-06',
+] as const;
+
 export const GAME_STORAGE_KEY = 'celltax_3d_adventure_progression_v2';
 
 export const NOT_YET_RESPONSES: string[] = [
@@ -136,7 +145,10 @@ export function advanceNotYetResponse(
  * until the evidence puzzle is solved.
  */
 export function canAccessFinalReveal(state: GameProgressionState): boolean {
-  return state.puzzleSolved;
+  const allWitnessesInterviewed = REQUIRED_WITNESS_IDS.every((id) =>
+    state.interviewedWitnessIds.includes(id)
+  );
+  return state.puzzleSolved && allWitnessesInterviewed;
 }
 
 export function transitionChapterSafely(
@@ -153,7 +165,7 @@ export function transitionChapterSafely(
     'date_scene',
   ];
 
-  if (gatedChapters.includes(targetChapter) && !state.puzzleSolved) {
+  if (gatedChapters.includes(targetChapter) && !canAccessFinalReveal(state)) {
     return state;
   }
 

@@ -240,7 +240,7 @@ export const EvidenceBoardOverlay: React.FC<EvidenceBoardOverlayProps> = ({
             setDraggingFromId(null);
             setPointerPct(null);
           }}
-          className="relative flex-1 min-h-[480px] sm:min-h-[520px] bg-[#c99d6e] overflow-y-auto overflow-x-hidden select-none p-4"
+          className="relative flex-1 min-h-[520px] sm:min-h-[550px] bg-[#c99d6e] overflow-y-auto overflow-x-hidden select-none p-4"
           style={{
             backgroundImage:
               'radial-gradient(circle at 20% 25%, rgba(255,240,210,0.22), transparent 55%), radial-gradient(#a77b4d 1px, transparent 1px)',
@@ -310,7 +310,7 @@ export const EvidenceBoardOverlay: React.FC<EvidenceBoardOverlayProps> = ({
                   left: `${card.boardPos.x}%`,
                   top: `${card.boardPos.y}%`,
                 }}
-                className={`absolute -translate-x-1/2 -translate-y-1/2 w-36 sm:w-44 p-2.5 rounded-lg border-2 shadow-lg transition-all cursor-pointer z-20 ${
+                className={`absolute -translate-x-1/2 -translate-y-1/2 w-32 sm:w-40 p-2 sm:p-2.5 rounded-lg border-2 shadow-lg transition-all cursor-pointer z-20 ${
                   !unlocked
                     ? 'bg-[#ebe0d2]/85 border-dashed border-[#8a7667] opacity-80'
                     : isSelected

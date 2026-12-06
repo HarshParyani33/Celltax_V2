@@ -720,7 +720,7 @@ describe('Phase 1 Core Behavioral Logic Tests', () => {
       assert.strictEqual(distFromTable >= 1.35 + 0.46 - 1e-4, true, 'Player should collide with Scrapbook Table perimeter');
     });
 
-    it('Evidence Board puzzle progression should unlock cards from witnesses/scrapbook and require all 5 links to solve', async () => {
+    it('Evidence Board puzzle progression should unlock cards from witnesses/scrapbook and require all 6 interviews + 6 links to solve', async () => {
       const {
         createInitialGameState,
         isBoardCardUnlocked,
@@ -730,38 +730,42 @@ describe('Phase 1 Core Behavioral Logic Tests', () => {
       } = await import('../src/utils/gameProgression.ts');
       const { EVIDENCE_BOARD_CARDS, EVIDENCE_CONNECTION_RULES, WITNESS_NPCS, SCRAPBOOK_BOOK_PAGES } = await import('../src/data/witnessGameData.ts');
 
-      assert.strictEqual(WITNESS_NPCS.length, 8);
-      assert.strictEqual(SCRAPBOOK_BOOK_PAGES.length, 8);
-      assert.strictEqual(EVIDENCE_CONNECTION_RULES.length, 5);
+      assert.strictEqual(WITNESS_NPCS.length, 6);
+      assert.strictEqual(SCRAPBOOK_BOOK_PAGES.length, 6);
+      assert.strictEqual(EVIDENCE_CONNECTION_RULES.length, 6);
 
       let state = createInitialGameState();
       state.chapter = 'investigation';
 
-      // Cannot bypass reveal before puzzle is solved
+      // Cannot bypass reveal before puzzle & all 6 interviews are complete
       assert.strictEqual(canAccessFinalReveal(state), false);
       const blocked = transitionChapterSafely(state, 'car_cutscene');
       assert.strictEqual(blocked.chapter, 'investigation');
 
-      // Witness 07 card starts locked, Archive photo starts unlocked
-      const w7Card = EVIDENCE_BOARD_CARDS.find((c) => c.id === 'card-w7-outfit');
+      // Sakshi (witness-01) card starts locked, Archive photo starts unlocked
+      const sakshiCard = EVIDENCE_BOARD_CARDS.find((c) => c.id === 'card-w1-sakshi');
       const photoCard = EVIDENCE_BOARD_CARDS.find((c) => c.id === 'card-photo-mirror');
-      assert.strictEqual(isBoardCardUnlocked(w7Card, state), false);
+      assert.strictEqual(isBoardCardUnlocked(sakshiCard, state), false);
       assert.strictEqual(isBoardCardUnlocked(photoCard, state), true);
 
-      // Interviewing witness-07 unlocks w7Card
-      state = { ...state, interviewedWitnessIds: ['witness-07'] };
-      assert.strictEqual(isBoardCardUnlocked(w7Card, state), true);
+      // Interviewing witness-01 unlocks sakshiCard
+      state = { ...state, interviewedWitnessIds: ['witness-01'] };
+      assert.strictEqual(isBoardCardUnlocked(sakshiCard, state), true);
 
       // Wrong connection gives gentle incorrect feedback without solving
-      const wrong = evaluateEvidenceConnection('card-w7-outfit', 'card-sb-map', EVIDENCE_CONNECTION_RULES, state);
+      const wrong = evaluateEvidenceConnection('card-w1-sakshi', 'card-sb-overlook', EVIDENCE_CONNECTION_RULES, state);
       assert.strictEqual(wrong.status, 'incorrect');
 
-      // Solving all 5 rules unlocks the reveal and colleague alert
+      // Solve all 6 board links
       for (const rule of EVIDENCE_CONNECTION_RULES) {
         const res = evaluateEvidenceConnection(rule.cardA, rule.cardB, EVIDENCE_CONNECTION_RULES, state);
         assert.strictEqual(res.status, 'correct');
         state = res.nextState;
       }
+
+      // Even with links solved, all 6 witness interviews are required
+      assert.strictEqual(canAccessFinalReveal(state), false);
+      state = { ...state, interviewedWitnessIds: WITNESS_NPCS.map((w) => w.id) };
 
       assert.strictEqual(state.puzzleSolved, true);
       assert.strictEqual(canAccessFinalReveal(state), true);

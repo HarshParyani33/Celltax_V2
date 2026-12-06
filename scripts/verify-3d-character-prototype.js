@@ -176,14 +176,14 @@ async function runVerification() {
     await wait(2600);
 
     for (let i = 0; i < 30; i++) {
-      if (loadedModels.size >= 9) break;
+      if (loadedModels.size >= 7) break;
       await wait(200);
     }
-    console.log(`  -> Loaded ${loadedModels.size}/9 GLB models`);
-    if (loadedModels.size < 9) throw new Error('Not all 9 GLBs loaded');
+    console.log(`  -> Loaded ${loadedModels.size}/7 GLB models`);
+    if (loadedModels.size < 7) throw new Error('Not all 7 GLBs loaded');
     if (failedRequests.length > 0) throw new Error('Failed GLB requests: ' + failedRequests.join(', '));
 
-    console.log('3. Testing audio controls & starting investigation from Intro briefing...');
+    console.log('3. Testing audio controls & walking into Opening Hallway...');
     await clickButtonContaining('SOUND OFF');
     await wait(250);
     await evalInBrowser(`document.querySelector('button[aria-label="Open audio volume controls"]').click()`);
@@ -193,35 +193,96 @@ async function runVerification() {
     await evalInBrowser(`document.querySelector('button[aria-label="Close audio mixer"]').click()`);
     await wait(200);
 
-    await clickButtonContaining('BEGIN INVESTIGATION');
-    await wait(1200);
-    await saveShot('12_3d_investigation_room.png');
+    await clickButtonContaining('WALK TO INVESTIGATION STUDIO');
+    await wait(1100);
+    const hasHallwayLine1 = await evalInBrowser(`document.body.innerText.includes("missing-person case")`);
+    if (!hasHallwayLine1) throw new Error('Opening hallway Mystery Man briefing line 1 missing');
+    const hallStartPlayer = await evalInBrowser(`window.__ADVENTURE_DEBUG__`);
+    const hallStartCompanion = await evalInBrowser(`window.__COMPANION_DEBUG__`);
+    await saveShot('23_hallway_opening.png');
 
-    console.log('4. Testing real WASD + Shift movement & wall collision...');
-    const startDebug = await evalInBrowser(`window.__ADVENTURE_DEBUG__`);
-    console.log('  -> Start pos:', startDebug);
+    console.log('3b. Walking down Hallway together toward Room 207...');
     await evalInBrowser(`(() => {
       window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyW', bubbles: true }));
       window.dispatchEvent(new KeyboardEvent('keydown', { code: 'ShiftLeft', bubbles: true }));
     })()`);
-    await wait(750);
-    const midDebug = await evalInBrowser(`window.__ADVENTURE_DEBUG__`);
+    await wait(2600);
     await evalInBrowser(`(() => {
       window.dispatchEvent(new KeyboardEvent('keyup', { code: 'KeyW', bubbles: true }));
       window.dispatchEvent(new KeyboardEvent('keyup', { code: 'ShiftLeft', bubbles: true }));
     })()`);
-    await wait(300);
-    console.log('  -> Post-move pos:', midDebug);
-    if (!midDebug || midDebug.z >= startDebug.z - 0.5) {
-      throw new Error(`Player failed to move forward visually! start=${JSON.stringify(startDebug)}, after=${JSON.stringify(midDebug)}`);
+    await wait(450);
+    const hallMidPlayer = await evalInBrowser(`window.__ADVENTURE_DEBUG__`);
+    const hallMidCompanion = await evalInBrowser(`window.__COMPANION_DEBUG__`);
+    console.log('  -> Hallway move:', { hallStartPlayer, hallMidPlayer, hallStartCompanion, hallMidCompanion });
+    if (!hallMidPlayer || hallMidPlayer.z >= hallStartPlayer.z - 2.0) {
+      throw new Error(`Player did not advance down hallway: ${JSON.stringify({ hallStartPlayer, hallMidPlayer })}`);
     }
+    if (!hallMidCompanion || hallMidCompanion.z >= hallStartCompanion.z - 1.5) {
+      throw new Error(`Mystery Man did not walk down hallway with player: ${JSON.stringify({ hallStartCompanion, hallMidCompanion })}`);
+    }
+    await saveShot('24_hallway_walking_near_door.png');
 
-    console.log('5. Testing Area A: Witness Desk & interviewing witnesses...');
+    await clickButtonContaining('ENTER INVESTIGATION STUDIO');
+    await wait(1200);
+    await saveShot('25_room_entrance_with_companion.png');
+
+    console.log('4. Verifying Mystery Man companion following AI inside Investigation Room...');
+    const startDebug = await evalInBrowser(`window.__ADVENTURE_DEBUG__`);
+    const compStartDebug = await evalInBrowser(`window.__COMPANION_DEBUG__`);
+    await evalInBrowser(`(() => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyW', bubbles: true }));
+      window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyA', bubbles: true }));
+      window.dispatchEvent(new KeyboardEvent('keydown', { code: 'ShiftLeft', bubbles: true }));
+    })()`);
+    await wait(1400);
+    await evalInBrowser(`(() => {
+      window.dispatchEvent(new KeyboardEvent('keyup', { code: 'KeyW', bubbles: true }));
+      window.dispatchEvent(new KeyboardEvent('keyup', { code: 'KeyA', bubbles: true }));
+      window.dispatchEvent(new KeyboardEvent('keyup', { code: 'ShiftLeft', bubbles: true }));
+    })()`);
+    await wait(700);
+    const midDebug = await evalInBrowser(`window.__ADVENTURE_DEBUG__`);
+    const compMidDebug = await evalInBrowser(`window.__COMPANION_DEBUG__`);
+    console.log('  -> Room move:', { startDebug, midDebug, compStartDebug, compMidDebug });
+    if (!midDebug || midDebug.z >= startDebug.z - 0.5) {
+      throw new Error(`Player failed to move forward in room! start=${JSON.stringify(startDebug)}, after=${JSON.stringify(midDebug)}`);
+    }
+    if (!compMidDebug || compMidDebug.z >= compStartDebug.z - 0.3 || compMidDebug.distToPlayer < 0.78) {
+      throw new Error(`Companion failed to follow cleanly without overlap! ${JSON.stringify(compMidDebug)}`);
+    }
+    await saveShot('26_companion_following.png');
+
+    console.log('4b. Walking near Sakshi to test contextual companion reaction...');
+    await evalInBrowser(`(() => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyW', bubbles: true }));
+      window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyA', bubbles: true }));
+    })()`);
+    await wait(950);
+    await evalInBrowser(`(() => {
+      window.dispatchEvent(new KeyboardEvent('keyup', { code: 'KeyW', bubbles: true }));
+      window.dispatchEvent(new KeyboardEvent('keyup', { code: 'KeyA', bubbles: true }));
+    })()`);
+    await wait(600);
+    await saveShot('27_companion_near_witness.png');
+
+    console.log('5. Testing Area A: Witness Desk & interviewing all 6 named witnesses + Voice Replay...');
     await clickButtonContaining('DESK');
     await wait(500);
-    for (let w = 1; w <= 8; w++) {
+    const expectedNames = ['Sakshi', 'Mahi', 'Kasak', 'Arti', 'Nivedya', 'Pragati'];
+    for (const name of expectedNames) {
+      const hasName = await evalInBrowser(`document.body.innerText.includes(${JSON.stringify(name)})`);
+      if (!hasName) throw new Error(`Expected witness ${name} in desk folders`);
+    }
+    for (let w = 1; w <= 6; w++) {
       if (w === 1) {
         await clickButtonContaining('OPEN FOLDER');
+        await wait(200);
+        // Verify Voice Note Play -> Stop/Replay workflow works with 0 404s
+        await clickButtonContaining('PLAY');
+        await wait(300);
+        const hasCue = await evalInBrowser(`document.body.innerText.includes("small moments are the ones")`);
+        if (!hasCue) throw new Error('Voice note transcript failed to show on PLAY');
       } else {
         await evalInBrowser(`(() => {
           const btn = Array.from(document.querySelectorAll('button')).find(b => b.textContent.trim() === String(${w}));
@@ -229,44 +290,49 @@ async function runVerification() {
         })()`);
       }
       await wait(250);
-      if (w === 7) {
+      const modalText = await evalInBrowser(`document.body.innerText.toLowerCase()`);
+      if (modalText.includes('happy birthday') || modalText.includes('surprise birthday')) {
+        throw new Error(`Premature birthday leak found in witness ${w} dossier!`);
+      }
+      if (w === 4) {
         await saveShot('13_3d_witness_dialogue.png');
       }
     }
     await clickButtonContaining('RETURN TO ROOM');
     await wait(500);
 
-    console.log('6. Testing Area B: Physical Scrapbook & turning all 8 pages...');
+    console.log('6. Testing Area B: Physical Scrapbook & turning all 6 pages...');
     await clickButtonContaining('SCRAPBOOK');
     await wait(600);
     await saveShot('14_3d_scrapbook.png');
-    for (let p = 0; p < 7; p++) {
+    for (let p = 0; p < 5; p++) {
       await clickButtonContaining('NEXT PAGE');
       await wait(520);
     }
     await clickButtonContaining('CLOSE BOOK');
     await wait(500);
 
-    console.log('7. Testing Area C: Interactive Evidence Board Puzzle...');
+    console.log('7. Testing Area C: Interactive 6-Clue Evidence Board Puzzle...');
     await clickButtonContaining('BOARD');
     await wait(500);
 
     // Connect an incorrect pair first to test gentle feedback
     await evalInBrowser(`(() => {
-      document.querySelector('[data-card-id="card-w7-outfit"]').click();
-      setTimeout(() => document.querySelector('[data-card-id="card-sb-map"]').click(), 60);
+      document.querySelector('[data-card-id="card-w1-sakshi"]').click();
+      setTimeout(() => document.querySelector('[data-card-id="card-sb-overlook"]').click(), 60);
     })()`);
     await wait(300);
     const hasGentleFeedback = await evalInBrowser(`document.body.innerText.includes("Not quite a match")`);
     if (!hasGentleFeedback) throw new Error('Expected gentle feedback on mismatched connection');
 
-    // Solve all 5 logical connections
+    // Solve all 6 logical connections (one per witness!)
     const pairs = [
-      ['card-w7-outfit', 'card-photo-mirror'],
-      ['card-w4-stars', 'card-sb-doodles'],
-      ['card-w6-camera', 'card-sb-habits'],
-      ['card-w2-flowers', 'card-sb-birthday'],
-      ['card-w3-overlook', 'card-sb-map'],
+      ['card-w1-sakshi', 'card-sb-oldphoto'],
+      ['card-w2-mahi', 'card-sb-note'],
+      ['card-w3-kasak', 'card-sb-adventure'],
+      ['card-w4-arti', 'card-photo-mirror'],
+      ['card-w5-nivedya', 'card-sb-memory'],
+      ['card-w6-pragati', 'card-sb-overlook'],
     ];
     for (const [a, b] of pairs) {
       await evalInBrowser(`(() => {
@@ -277,7 +343,7 @@ async function runVerification() {
     }
     await wait(300);
     const isSolved = await evalInBrowser(`document.body.innerText.includes("PUZZLE SOLVED")`);
-    if (!isSolved) throw new Error('Evidence Board did not reach solved state after 5 connections');
+    if (!isSolved) throw new Error('Evidence Board did not reach solved state after 6 connections');
     await saveShot('15_3d_evidence_board_solved.png');
 
     await clickButtonContaining('CONTINUE STORY');
@@ -381,10 +447,10 @@ async function runVerification() {
     // Verify top-HUD RESTART immediately returns to opening Intro Briefing
     await evalInBrowser(`document.querySelector('button[aria-label="Restart adventure from beginning"]').click()`);
     await wait(450);
-    const hasIntroReset = await evalInBrowser(`document.body.innerText.includes("BEGIN INVESTIGATION")`);
+    const hasIntroReset = await evalInBrowser(`document.body.innerText.includes("WALK TO INVESTIGATION STUDIO")`);
     if (!hasIntroReset) throw new Error('Top-HUD RESTART button did not reset game back to intro');
 
-    if (consoleErrors.length > 0) console.warn('Console errors:', consoleErrors);
+    if (consoleErrors.length > 0) throw new Error('Console errors detected: ' + consoleErrors.join(' | '));
     if (pageExceptions.length > 0) throw new Error('Uncaught page exceptions: ' + pageExceptions.join(', '));
 
     console.log('\n--- COMPLETE 3D ADVENTURE END-TO-END JOURNEY VERIFIED SUCCESSFULLY! ---');
