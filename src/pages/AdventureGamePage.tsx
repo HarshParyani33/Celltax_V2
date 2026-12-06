@@ -1451,127 +1451,126 @@ export const AdventureGamePage: React.FC = () => {
           PHASE 4 & 5: NIGHTCLUB CELEBRATION ACTION PILLS
       ========================================================= */}
       {gameState.chapter === 'club_celebration' && !showFinalLetter && (
-        <div className="fixed top-16 inset-x-4 z-30 flex flex-col sm:flex-row items-center justify-center gap-2.5 pointer-events-none">
-          <div className="flex flex-wrap items-center justify-center gap-1.5 px-3 py-1.5 rounded-full bg-[#150e2b]/85 backdrop-blur-md border border-[#b57bff]/45 shadow-lg pointer-events-auto">
-            <span className="text-[10px] font-mono font-bold text-[#c4b5fd] uppercase tracking-wider px-1.5">
-              DANCE:
-            </span>
-            {(
-              [
-                { id: 'dance_bounce', label: 'Bounce' },
-                { id: 'dance_hands_up', label: 'Hands Up' },
-                { id: 'dance_spin', label: 'Spin' },
-                { id: 'dance_happy', label: 'Happy Wave' },
-              ] as { id: AnimationState; label: string }[]
-            ).map((move) => {
-              const active = clubDanceMove === move.id;
-              return (
-                <button
-                  key={move.id}
-                  type="button"
-                  onClick={() => {
-                    soundFx.playKeypress();
-                    setClubDanceMove(move.id);
-                  }}
-                  className={`px-2.5 py-1 rounded-full text-[11px] font-mono font-bold transition-all ${
-                    active
-                      ? 'bg-[#ff77c8] text-[#1d133b] shadow-sm'
-                      : 'bg-[#261a47] text-[#e9d5ff] hover:bg-[#372763]'
-                  }`}
-                >
-                  {move.label}
-                </button>
-              );
-            })}
-            <span className="hidden sm:inline text-[10px] font-mono text-[#9d8cc9] pl-1.5 border-l border-[#4c3880]">
-              WASD move
-            </span>
-          </div>
-
-          <button
-            type="button"
-            onClick={() => {
-              soundFx.playCelebration();
-              setShowFinalLetter(true);
-            }}
-            className="pointer-events-auto px-6 py-2.5 rounded-full bg-gradient-to-r from-[#ff77c8] via-[#b57bff] to-[#64d2ff] hover:brightness-110 text-[#1d133b] font-mono text-xs sm:text-sm font-black uppercase tracking-wider shadow-2xl flex items-center space-x-2"
-          >
-            <Sparkles className="w-4 h-4" />
-            <span>OPEN BIRTHDAY LETTER &amp; GALLERY</span>
-          </button>
-        </div>
-      )}
-
-      {/* Final Birthday Letter & Gallery Modal */}
-      {showFinalLetter && (
-        <FinalBirthdayOverlay
-          acceptedProposal={gameState.proposalOutcome === 'accepted'}
-          datePhotoTaken={gameState.datePhotoTaken}
-          onClose={() => setShowFinalLetter(false)}
-          onReplay={handleRestartAdventure}
-        />
-      )}
-
-      {/* =========================================================
-          PAUSE / RESUME OVERLAY MODAL
-      ========================================================= */}
-      {isPaused && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#2d2016]/70 backdrop-blur-sm"
-          role="dialog"
-          aria-modal="true"
-          aria-label="Game Paused"
-        >
-          <div className="w-full max-w-md rounded-3xl bg-[#fdfbf7] border-2 border-[#c5a059] shadow-2xl p-6 sm:p-8 space-y-5">
-            <div className="flex items-center justify-between border-b border-[#e4d8c8] pb-3">
-              <h2 className="font-editorial text-2xl font-bold text-[#38261e]">
-                Investigation Paused
-              </h2>
-              <span className="px-2.5 py-0.5 rounded-full bg-[#fae8e6] text-[#8b3a2b] text-[10px] font-mono font-bold uppercase">
-                {gameState.chapter.replace(/_/g, ' ')}
+          <div className="fixed top-16 inset-x-4 z-30 flex flex-col sm:flex-row items-center justify-center gap-2.5 pointer-events-none">
+            <div className="flex flex-wrap items-center justify-center gap-1.5 px-3 py-1.5 rounded-full bg-[#150e2b]/85 backdrop-blur-md border border-[#b57bff]/45 shadow-lg pointer-events-auto">
+              <span className="text-[10px] font-mono font-bold text-[#c4b5fd] uppercase tracking-wider px-1.5">
+                DANCE:
+              </span>
+              {(
+                [
+                  { id: 'dance_bounce', label: 'Bounce' },
+                  { id: 'dance_hands_up', label: 'Hands Up' },
+                  { id: 'dance_spin', label: 'Spin' },
+                  { id: 'dance_happy', label: 'Happy Wave' },
+                ] as { id: AnimationState; label: string }[]
+              ).map((move) => {
+                const active = clubDanceMove === move.id;
+                return (
+                  <button
+                    key={move.id}
+                    type="button"
+                    onClick={() => {
+                      soundFx.playKeypress();
+                      setClubDanceMove(move.id);
+                    }}
+                    className={`px-2.5 py-1 rounded-full text-[11px] font-mono font-bold transition-all ${active
+                        ? 'bg-[#ff77c8] text-[#1d133b] shadow-sm'
+                        : 'bg-[#261a47] text-[#e9d5ff] hover:bg-[#372763]'
+                      }`}
+                  >
+                    {move.label}
+                  </button>
+                );
+              })}
+              <span className="hidden sm:inline text-[10px] font-mono text-[#9d8cc9] pl-1.5 border-l border-[#4c3880]">
+                WASD move
               </span>
             </div>
 
-            <div className="p-4 rounded-2xl bg-[#f5ede2] border border-[#e4d8c8] space-y-2 text-xs font-mono text-[#38261e]">
-              <div className="flex justify-between">
-                <span>Witnesses Interviewed:</span>
-                <span className="font-bold">{gameState.interviewedWitnessIds.length} / {WITNESS_NPCS.length}</span>
-              </div>
-              <div className="flex justify-between">
-                <span>Scrapbook Pages Read:</span>
-                <span className="font-bold">{gameState.inspectedScrapbookPageIds.length} / {SCRAPBOOK_BOOK_PAGES.length}</span>
-              </div>
-              <div className="flex justify-between">
-                <span>Evidence Links Solved:</span>
-                <span className="font-bold">
-                  {gameState.completedConnectionIds.length} / {EVIDENCE_CONNECTION_RULES.length}{' '}
-                  {gameState.puzzleSolved && <CheckCircle2 className="w-3.5 h-3.5 text-[#4f772d] inline" />}
-                </span>
-              </div>
-            </div>
-
-            <AudioSettingsControl currentSceneId={currentMusicScene} compact />
-
-            <div className="space-y-2.5">
-              <button
-                type="button"
-                onClick={() => setIsPaused(false)}
-                className="w-full py-3 rounded-full bg-[#8b3a2b] hover:bg-[#722f22] text-[#faf6f0] font-mono text-xs font-bold uppercase tracking-wider"
-              >
-                RESUME ADVENTURE
-              </button>
-
-              <button
-                type="button"
-                onClick={handleRestartAdventure}
-                className="w-full py-2.5 rounded-full bg-[#fae8e6] hover:bg-[#f2d0cc] border border-[#d99b9b] text-[#8b3a2b] font-mono text-xs font-bold"
-              >
-                RESTART FROM BEGINNING
-              </button>
-            </div>
+            <button
+              type="button"
+              onClick={() => {
+                soundFx.playCelebration();
+                setShowFinalLetter(true);
+              }}
+              className="pointer-events-auto px-6 py-2.5 rounded-full bg-gradient-to-r from-[#ff77c8] via-[#b57bff] to-[#64d2ff] hover:brightness-110 text-[#1d133b] font-mono text-xs sm:text-sm font-black uppercase tracking-wider shadow-2xl flex items-center space-x-2"
+            >
+              <Sparkles className="w-4 h-4" />
+              <span>OPEN BIRTHDAY LETTER &amp; GALLERY</span>
+            </button>
           </div>
-        </div>
       )}
-    </div>
-  );
+
+          {/* Final Birthday Letter & Gallery Modal */}
+          {showFinalLetter && (
+            <FinalBirthdayOverlay
+              acceptedProposal={gameState.proposalOutcome === 'accepted'}
+              datePhotoTaken={gameState.datePhotoTaken}
+              onClose={() => setShowFinalLetter(false)}
+              onReplay={handleRestartAdventure}
+            />
+          )}
+
+          {/* =========================================================
+          PAUSE / RESUME OVERLAY MODAL
+      ========================================================= */}
+          {isPaused && (
+            <div
+              className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#2d2016]/70 backdrop-blur-sm"
+              role="dialog"
+              aria-modal="true"
+              aria-label="Game Paused"
+            >
+              <div className="w-full max-w-md rounded-3xl bg-[#fdfbf7] border-2 border-[#c5a059] shadow-2xl p-6 sm:p-8 space-y-5">
+                <div className="flex items-center justify-between border-b border-[#e4d8c8] pb-3">
+                  <h2 className="font-editorial text-2xl font-bold text-[#38261e]">
+                    Investigation Paused
+                  </h2>
+                  <span className="px-2.5 py-0.5 rounded-full bg-[#fae8e6] text-[#8b3a2b] text-[10px] font-mono font-bold uppercase">
+                    {gameState.chapter.replace(/_/g, ' ')}
+                  </span>
+                </div>
+
+                <div className="p-4 rounded-2xl bg-[#f5ede2] border border-[#e4d8c8] space-y-2 text-xs font-mono text-[#38261e]">
+                  <div className="flex justify-between">
+                    <span>Witnesses Interviewed:</span>
+                    <span className="font-bold">{gameState.interviewedWitnessIds.length} / {WITNESS_NPCS.length}</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span>Scrapbook Pages Read:</span>
+                    <span className="font-bold">{gameState.inspectedScrapbookPageIds.length} / {SCRAPBOOK_BOOK_PAGES.length}</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span>Evidence Links Solved:</span>
+                    <span className="font-bold">
+                      {gameState.completedConnectionIds.length} / {EVIDENCE_CONNECTION_RULES.length}{' '}
+                      {gameState.puzzleSolved && <CheckCircle2 className="w-3.5 h-3.5 text-[#4f772d] inline" />}
+                    </span>
+                  </div>
+                </div>
+
+                <AudioSettingsControl currentSceneId={currentMusicScene} compact />
+
+                <div className="space-y-2.5">
+                  <button
+                    type="button"
+                    onClick={() => setIsPaused(false)}
+                    className="w-full py-3 rounded-full bg-[#8b3a2b] hover:bg-[#722f22] text-[#faf6f0] font-mono text-xs font-bold uppercase tracking-wider"
+                  >
+                    RESUME ADVENTURE
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={handleRestartAdventure}
+                    className="w-full py-2.5 rounded-full bg-[#fae8e6] hover:bg-[#f2d0cc] border border-[#d99b9b] text-[#8b3a2b] font-mono text-xs font-bold"
+                  >
+                    RESTART FROM BEGINNING
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+      );
 };

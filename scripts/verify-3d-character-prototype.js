@@ -490,27 +490,27 @@ async function runVerification() {
     await wait(4200); // 3-stage cinematic camera reveal + Girl walks onto dance floor with Mystery Man + all 6 friends
     const yesClubState = await evalInBrowser(`window.__CLUB_DEBUG__`);
     console.log('  -> YES Club state:', yesClubState);
-    if (
-      !yesClubState ||
-      !yesClubState.hasMysteryMan ||
-      !yesClubState.hasDj ||
-      yesClubState.backgroundGuestCount !== 6 ||
-      yesClubState.characterCount !== 8
-    ) {
-      throw new Error(`Expected DJ, 6 bg guests, Mystery Man + Girl + 6 friends in YES Club ending, got ${JSON.stringify(yesClubState)}`);
-    }
-    await clickButtonContaining('Hands Up');
-    await wait(400);
-    await saveShot('28_club_yes_ending.png');
+      if (
+        !yesClubState ||
+        !yesClubState.hasMysteryMan ||
+        !yesClubState.hasDj ||
+        yesClubState.backgroundGuestCount !== 6 ||
+        yesClubState.characterCount !== 8
+      ) {
+        throw new Error(`Expected DJ, 6 bg guests, Mystery Man + Girl + 6 friends in YES Club ending, got ${JSON.stringify(yesClubState)}`);
+      }
+      await clickButtonContaining('Hands Up');
+      await wait(400);
+      await saveShot('28_club_yes_ending.png');
 
-    await clickButtonContaining('OPEN BIRTHDAY LETTER');
-    await wait(600);
-    const hasLetter = await evalInBrowser(`document.body.innerText.includes("To My Favorite Detective")`);
-    if (!hasLetter) throw new Error('Final Birthday Letter failed to open in YES Club ending');
-    await saveShot('22_final_birthday_letter.png');
+      await clickButtonContaining('OPEN BIRTHDAY LETTER');
+      await wait(600);
+      const hasLetter = await evalInBrowser(`document.body.innerText.includes("To My Favorite Detective")`);
+      if (!hasLetter) throw new Error('Final Birthday Letter failed to open in YES Club ending');
+      await saveShot('22_final_birthday_letter.png');
 
-    console.log('13. Verifying respectful NO Ending (direct to Club, NO dinner, Mystery Man ABSENT)...');
-    await evalInBrowser(`(() => {
+      console.log('13. Verifying respectful NO Ending (direct to Club, NO dinner, Mystery Man ABSENT)...');
+      await evalInBrowser(`(() => {
       const saved = JSON.parse(window.localStorage.getItem('celltax_3d_adventure_progression_v2') || '{}');
       saved.chapter = 'overlook_explore';
       saved.proposalOutcome = 'pending';
@@ -520,64 +520,64 @@ async function runVerification() {
       saved.clubReached = false;
       window.localStorage.setItem('celltax_3d_adventure_progression_v2', JSON.stringify(saved));
     })()`);
-    await cdpSend('Page.reload');
-    await wait(2000);
-    await clickButtonContaining('APPROACH PARTNER');
-    await wait(3200);
-    await evalInBrowser(`(() => {
+      await cdpSend('Page.reload');
+      await wait(2000);
+      await clickButtonContaining('APPROACH PARTNER');
+      await wait(3200);
+      await evalInBrowser(`(() => {
       const btn = Array.from(document.querySelectorAll('button')).find(b => b.textContent.trim() === 'NO');
       if (!btn) throw new Error('NO button missing');
       btn.click();
     })()`);
-    await wait(500);
-    const hasDeclinedCap = await evalInBrowser(`document.body.innerText.includes("No pressure at all")`);
-    if (!hasDeclinedCap) throw new Error('Respectful NO bottom caption failed to render');
-    await wait(6400); // direct transition to NO Club ending + 3-stage camera sweep settles cleanly
+      await wait(500);
+      const hasDeclinedCap = await evalInBrowser(`document.body.innerText.includes("No pressure at all")`);
+      if (!hasDeclinedCap) throw new Error('Respectful NO bottom caption failed to render');
+      await wait(6400); // direct transition to NO Club ending + 3-stage camera sweep settles cleanly
 
-    const noClubState = await evalInBrowser(`window.__CLUB_DEBUG__`);
-    console.log('  -> NO Club state:', noClubState);
-    if (
-      !noClubState ||
-      noClubState.hasMysteryMan !== false ||
-      !noClubState.hasDj ||
-      noClubState.backgroundGuestCount !== 6 ||
-      noClubState.characterCount !== 7
-    ) {
-      throw new Error(`Mystery Man must be completely ABSENT (with DJ + 6 friends + Girl) in NO Club ending! got ${JSON.stringify(noClubState)}`);
+      const noClubState = await evalInBrowser(`window.__CLUB_DEBUG__`);
+      console.log('  -> NO Club state:', noClubState);
+        if (
+          !noClubState ||
+          noClubState.hasMysteryMan !== false ||
+          !noClubState.hasDj ||
+          noClubState.backgroundGuestCount !== 6 ||
+          noClubState.characterCount !== 7
+        ) {
+          throw new Error(`Mystery Man must be completely ABSENT (with DJ + 6 friends + Girl) in NO Club ending! got ${JSON.stringify(noClubState)}`);
+        }
+        await saveShot('29_club_no_ending.png');
+
+        await clickButtonContaining('OPEN BIRTHDAY LETTER');
+        await wait(500);
+        const hasNoLetter = await evalInBrowser(`document.body.innerText.includes("Friends & Birthday Keepsake Gallery")`);
+        if (!hasNoLetter) throw new Error('Birthday gallery failed to open in NO Club ending');
+        await clickButtonContaining('CLOSE LETTER');
+        await wait(300);
+
+        // Verify top-HUD RESTART immediately replays cinematic hallway opening + SKIP INTRO works cleanly
+        await evalInBrowser(`document.querySelector('button[aria-label="Restart adventure from beginning"]').click()`);
+        await wait(600);
+        const hasSkipIntro = await evalInBrowser(`document.body.innerText.includes("SKIP INTRO")`);
+        if (!hasSkipIntro) throw new Error('Top-HUD RESTART button did not reset game back to hallway opening');
+        await clickButtonContaining('SKIP INTRO');
+        await wait(500);
+        const skippedToRoom = await evalInBrowser(`document.body.innerText.includes("Witnesses: 0/6")`);
+        if (!skippedToRoom) throw new Error('SKIP INTRO button did not transition cleanly into Investigation Room');
+
+        if (consoleErrors.length > 0) throw new Error('Console errors detected: ' + consoleErrors.join(' | '));
+        if (pageExceptions.length > 0) throw new Error('Uncaught page exceptions: ' + pageExceptions.join(', '));
+
+        console.log('\n--- COMPLETE 3D ADVENTURE END-TO-END JOURNEY VERIFIED SUCCESSFULLY! ---');
+      } finally {
+        if (ws) ws.close();
+        if (chromeProc) chromeProc.kill();
+        try {
+          if (fs.existsSync(USER_DATA_DIR)) fs.rmSync(USER_DATA_DIR, { recursive: true, force: true });
+        } catch { }
+      }
     }
-    await saveShot('29_club_no_ending.png');
 
-    await clickButtonContaining('OPEN BIRTHDAY LETTER');
-    await wait(500);
-    const hasNoLetter = await evalInBrowser(`document.body.innerText.includes("Friends & Birthday Keepsake Gallery")`);
-    if (!hasNoLetter) throw new Error('Birthday gallery failed to open in NO Club ending');
-    await clickButtonContaining('CLOSE LETTER');
-    await wait(300);
-
-    // Verify top-HUD RESTART immediately replays cinematic hallway opening + SKIP INTRO works cleanly
-    await evalInBrowser(`document.querySelector('button[aria-label="Restart adventure from beginning"]').click()`);
-    await wait(600);
-    const hasSkipIntro = await evalInBrowser(`document.body.innerText.includes("SKIP INTRO")`);
-    if (!hasSkipIntro) throw new Error('Top-HUD RESTART button did not reset game back to hallway opening');
-    await clickButtonContaining('SKIP INTRO');
-    await wait(500);
-    const skippedToRoom = await evalInBrowser(`document.body.innerText.includes("Witnesses: 0/6")`);
-    if (!skippedToRoom) throw new Error('SKIP INTRO button did not transition cleanly into Investigation Room');
-
-    if (consoleErrors.length > 0) throw new Error('Console errors detected: ' + consoleErrors.join(' | '));
-    if (pageExceptions.length > 0) throw new Error('Uncaught page exceptions: ' + pageExceptions.join(', '));
-
-    console.log('\n--- COMPLETE 3D ADVENTURE END-TO-END JOURNEY VERIFIED SUCCESSFULLY! ---');
-  } finally {
-    if (ws) ws.close();
-    if (chromeProc) chromeProc.kill();
-    try {
-      if (fs.existsSync(USER_DATA_DIR)) fs.rmSync(USER_DATA_DIR, { recursive: true, force: true });
-    } catch { }
-  }
-}
-
-runVerification().catch((err) => {
-  console.error('\n[VERIFICATION FAILED]:', err);
-  process.exit(1);
-});
+    runVerification().catch((err) => {
+      console.error('\n[VERIFICATION FAILED]:', err);
+      process.exit(1);
+    });
