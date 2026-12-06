@@ -1,6 +1,7 @@
 import type {
   EvidenceBoardCard,
   EvidenceConnectionRule,
+  MysteryRecordingData,
   RoomBounds,
   RoomObstacle,
   ScrapbookPageEntry,
@@ -28,9 +29,48 @@ export const COLLEAGUE_POSITION: [number, number, number] = [-1.4, 0, 5.1];
 export const STATION_COORDS = {
   witnessDesk: [-5.5, 0, -2.5] as [number, number, number],
   witnessDeskInteractPoint: [-5.5, 0, -0.9] as [number, number, number],
+  mysteryRecordingInteractPoint: [-6.75, 0, -0.95] as [number, number, number],
   scrapbookTable: [6.0, 0, 3.0] as [number, number, number],
   evidenceBoardWall: [1.8, 2.2, -8.2] as [number, number, number],
   evidenceBoardInteractPoint: [1.8, 0, -6.2] as [number, number, number],
+};
+
+/**
+ * Classified audio clue from an unidentified caller — separate from the 6 witness NPCs.
+ * Drop a real MP3/OGG recording at audioAssetPath and register it under
+ * public/audio/tracks.json -> "availableEvidenceAudio" to play the real audio file.
+ */
+export const MYSTERY_RECORDING_FILE: MysteryRecordingData = {
+  id: 'file-07-unidentified',
+  fileCode: 'FILE 07',
+  label: 'UNIDENTIFIED RECORDING — FILE 07',
+  classification: 'RESTRICTED // AUDIO CLUE',
+  sourceLabel: 'Unidentified Male Caller (Encrypted Tape)',
+  duration: '0:24',
+  audioAssetPath: '/audio/evidence/file_07_unidentified.mp3',
+  unlockRequirement: {
+    minWitnessesInterviewed: 2,
+    hint: 'Interview at least 2 witnesses to decrypt the full audio waveform.',
+  },
+  summaryClue:
+    'The unknown caller carefully arranged six witnesses, keepsakes, and a coastal trail so she could piece together how cherished she is—before reaching Scenic Overlook at sunset.',
+  transcriptLines: [
+    {
+      id: 'rec-01',
+      timeLabel: '0:00',
+      text: '[Transcript Placeholder — 0:00]: "Make sure all six of you keep her clues warm, honest, and easy to follow... especially the scrapbook."',
+    },
+    {
+      id: 'rec-02',
+      timeLabel: '0:08',
+      text: '[Transcript Placeholder — 0:08]: "Don\'t spoil anything too early. She\'s sharp—she\'ll recognize every habit once she sees them side by side."',
+    },
+    {
+      id: 'rec-03',
+      timeLabel: '0:16',
+      text: '[Transcript Placeholder — 0:16]: "By the time she connects the final clue on that corkboard, I\'ll take her straight up the ridge myself."',
+    },
+  ],
 };
 
 export const WITNESS_NPCS: WitnessData[] = [

@@ -24,6 +24,7 @@ export const InvestigationRoomEnvironment: React.FC<InvestigationRoomEnvironment
   onSelectStation,
 }) => {
   const isDeskNear = nearbyTargetId === 'area-a-witness-desk';
+  const isRecordingNear = nearbyTargetId === 'file-07-unidentified';
   const isScrapbookNear = nearbyTargetId === 'area-b-scrapbook-table';
   const isBoardNear = nearbyTargetId === 'area-c-evidence-board';
 
@@ -239,14 +240,14 @@ export const InvestigationRoomEnvironment: React.FC<InvestigationRoomEnvironment
           <meshStandardMaterial color="#3b5246" roughness={0.85} />
         </mesh>
 
-        {/* 8 Physical Witness Folders spread across the desk */}
+        {/* 6 Physical Witness Folders spread neatly across Desk Right */}
         {WITNESS_NPCS.map((w, idx) => {
-          const col = idx % 4;
-          const row = Math.floor(idx / 4);
-          const fx = -0.82 + col * 0.55;
-          const fz = -0.18 + row * 0.42;
+          const col = idx % 3;
+          const row = Math.floor(idx / 3);
+          const fx = -0.18 + col * 0.56;
+          const fz = -0.16 + row * 0.44;
           return (
-            <group key={w.id} position={[fx, 0.985, fz]} rotation={[0, (idx % 3 - 1) * 0.12, 0]}>
+            <group key={w.id} position={[fx, 0.985, fz]} rotation={[0, (idx % 3 - 1) * 0.1, 0]}>
               {/* Kraft/Colored Folder */}
               <mesh castShadow receiveShadow>
                 <boxGeometry args={[0.38, 0.025, 0.28]} />
@@ -265,6 +266,62 @@ export const InvestigationRoomEnvironment: React.FC<InvestigationRoomEnvironment
             </group>
           );
         })}
+
+        {/* Classified File 07 — Unidentified Audio Recording Binder + Tape Prop (Distinct Obsidian & Brass) */}
+        <group
+          position={[-1.22, 0.99, 0.36]}
+          rotation={[0, 0.18, 0]}
+          name="mysteryRecordingFile07"
+          onClick={(e) => {
+            e.stopPropagation();
+            onSelectStation('mystery_recording');
+          }}
+        >
+          {/* Obsidian Case Binder */}
+          <mesh castShadow receiveShadow>
+            <boxGeometry args={[0.46, 0.04, 0.34]} />
+            <meshStandardMaterial color="#231c18" roughness={0.55} />
+          </mesh>
+          {/* Crimson Classified Seal Band */}
+          <mesh position={[0, 0.022, 0]}>
+            <boxGeometry args={[0.47, 0.008, 0.09]} />
+            <meshStandardMaterial color="#8b3a2b" roughness={0.5} />
+          </mesh>
+          {/* Brushed Brass Clasp & Mini Reel/Cassette Tape Indicator */}
+          <mesh position={[0.16, 0.024, 0]}>
+            <boxGeometry args={[0.06, 0.012, 0.12]} />
+            <meshStandardMaterial color="#d4af37" metalness={0.6} roughness={0.3} />
+          </mesh>
+          {[-0.06, 0.06].map((rx, i) => (
+            <mesh key={i} position={[rx - 0.03, 0.026, -0.09]}>
+              <cylinderGeometry args={[0.032, 0.032, 0.012, 10]} />
+              <meshStandardMaterial color="#f5cf6e" emissive="#d4af37" emissiveIntensity={0.45} />
+            </mesh>
+          ))}
+          {showLabels && (
+            <Html position={[0, 0.55, 0]} center zIndexRange={[10, 0]}>
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onSelectStation('mystery_recording');
+                }}
+                className={`px-2.5 py-1 rounded-full text-[9px] font-mono font-bold tracking-wider whitespace-nowrap shadow-lg transition-all cursor-pointer flex items-center space-x-1 ${
+                  isRecordingNear
+                    ? 'bg-[#d4af37] text-[#1f1916] border-2 border-[#faf6f0] scale-110'
+                    : 'bg-[#1f1916]/95 text-[#f5cf6e] border border-[#d4af37]/80 hover:bg-[#332722]'
+                }`}
+              >
+                <span>FILE 07 // AUDIO CLUE</span>
+                {isRecordingNear && (
+                  <span className="bg-[#8b3a2b] text-white px-1 rounded text-[8px] font-black">
+                    [E]
+                  </span>
+                )}
+              </button>
+            </Html>
+          )}
+        </group>
 
         {/* Desk Brass Lamp */}
         <group position={[-1.4, 0.95, -0.5]}>

@@ -3,6 +3,7 @@ import type {
   EvidenceConnectionRule,
   GameChapter,
   GameProgressionState,
+  MysteryRecordingData,
 } from '../types/game';
 
 export const REQUIRED_WITNESS_IDS = [
@@ -32,6 +33,7 @@ export function createInitialGameState(): GameProgressionState {
     inspectedScrapbookPageIds: [],
     collectedClueIds: [],
     completedConnectionIds: [],
+    mysteryRecordingPlayed: false,
     puzzleSolved: false,
     proposalOutcome: 'pending',
     notYetCount: 0,
@@ -174,6 +176,13 @@ export function advanceNotYetResponse(
   };
 }
 
+export function isMysteryRecordingDecrypted(
+  state: GameProgressionState,
+  recording: MysteryRecordingData
+): boolean {
+  return state.interviewedWitnessIds.length >= recording.unlockRequirement.minWitnessesInterviewed;
+}
+
 /**
  * Guards transitions to reveal/ending chapters so the mystery reveal remains locked
  * until the evidence puzzle is solved.
@@ -266,6 +275,7 @@ export function loadGameState(): GameProgressionState {
       completedConnectionIds: Array.isArray(parsed.completedConnectionIds)
         ? parsed.completedConnectionIds
         : [],
+      mysteryRecordingPlayed: Boolean(parsed.mysteryRecordingPlayed),
       puzzleSolved: Boolean(parsed.puzzleSolved),
       proposalOutcome: parsed.proposalOutcome || 'pending',
       notYetCount: typeof parsed.notYetCount === 'number' ? parsed.notYetCount : 0,

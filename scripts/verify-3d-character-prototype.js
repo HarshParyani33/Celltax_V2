@@ -252,6 +252,18 @@ async function runVerification() {
     await wait(1900);
     await saveShot('25_room_entrance_with_companion.png');
 
+    const roomCastDebug = await evalInBrowser(`window.__ROOM_CAST_DEBUG__`);
+    console.log('  -> Room cast composition:', roomCastDebug);
+    if (
+      !roomCastDebug ||
+      roomCastDebug.witnessCount !== 6 ||
+      !roomCastDebug.hasInvestigator ||
+      !roomCastDebug.hasColleague ||
+      roomCastDebug.totalPhysicalCharacters !== 8
+    ) {
+      throw new Error(`Expected 6 witnesses + Investigator + Colleague = 8 characters, got ${JSON.stringify(roomCastDebug)}`);
+    }
+
     console.log('4. Verifying Mystery Man companion following AI inside Investigation Room...');
     const startDebug = await evalInBrowser(`window.__ADVENTURE_DEBUG__`);
     const compStartDebug = await evalInBrowser(`window.__COMPANION_DEBUG__`);
@@ -291,9 +303,18 @@ async function runVerification() {
     await wait(600);
     await saveShot('27_companion_near_witness.png');
 
-    console.log('5. Testing Area A: Witness Desk & interviewing all 6 named witnesses + Voice Replay...');
+    console.log('5. Testing Area A: Mystery Recording File 07 lock state + interviewing all 6 named witnesses + Decrypted Audio Playback...');
     await clickButtonContaining('DESK');
     await wait(500);
+    await clickButtonContaining('OPEN FILE');
+    await wait(350);
+    const hasEncryptedNotice = await evalInBrowser(`document.body.innerText.includes("DECRYPTION REQUIRED TO LISTEN")`);
+    if (!hasEncryptedNotice) throw new Error('File 07 should start encrypted/locked before 2 interviews');
+    await clickButtonContaining('RETURN TO STUDIO');
+    await wait(350);
+
+    await clickButtonContaining('DESK');
+    await wait(400);
     const expectedNames = ['Sakshi', 'Mahi', 'Kasak', 'Arti', 'Nivedya', 'Pragati'];
     for (const name of expectedNames) {
       const hasName = await evalInBrowser(`document.body.innerText.includes(${JSON.stringify(name)})`);
@@ -324,7 +345,26 @@ async function runVerification() {
       }
     }
     await clickButtonContaining('RETURN TO ROOM');
-    await wait(500);
+    await wait(450);
+
+    // Open decrypted Mystery Recording File 07 & verify Play -> Transcript -> Stop -> Replay
+    await clickButtonContaining('DESK');
+    await wait(350);
+    await clickButtonContaining('OPEN FILE');
+    await wait(450);
+    const hasDecryptedBadge = await evalInBrowser(`document.body.innerText.includes("DECRYPTED AUDIO")`);
+    if (!hasDecryptedBadge) throw new Error('File 07 did not decrypt after interviewing witnesses');
+    await clickButtonContaining('PLAY RECORDING');
+    await wait(450);
+    const hasRecordingTranscript = await evalInBrowser(`document.body.innerText.includes("Make sure all six of you keep her clues warm") && document.body.innerText.includes("PLAYING RESTRICTED AUDIO")`);
+    if (!hasRecordingTranscript) throw new Error('File 07 transcript lines or playback state did not appear on PLAY RECORDING');
+    await saveShot('30_mystery_recording_file07.png');
+    await clickButtonContaining('STOP TAPE');
+    await wait(250);
+    const hasReplayBtn = await evalInBrowser(`document.body.innerText.includes("REPLAY RECORDING")`);
+    if (!hasReplayBtn) throw new Error('REPLAY RECORDING button did not appear after playback');
+    await clickButtonContaining('RETURN TO STUDIO');
+    await wait(450);
 
     console.log('6. Testing Area B: Physical Scrapbook & turning all 6 pages...');
     await clickButtonContaining('SCRAPBOOK');
@@ -447,12 +487,20 @@ async function runVerification() {
     await saveShot('21_dinner_photo.png');
 
     await clickButtonContaining('GO TO CLUB CELEBRATION');
-    await wait(2300); // Girl walks onto dance floor with Mystery Man + all 6 friends
+    await wait(4200); // 3-stage cinematic camera reveal + Girl walks onto dance floor with Mystery Man + all 6 friends
     const yesClubState = await evalInBrowser(`window.__CLUB_DEBUG__`);
     console.log('  -> YES Club state:', yesClubState);
-    if (!yesClubState || !yesClubState.hasMysteryMan || yesClubState.characterCount !== 8) {
-      throw new Error(`Expected Mystery Man + Girl + 6 friends in YES Club ending, got ${JSON.stringify(yesClubState)}`);
+    if (
+      !yesClubState ||
+      !yesClubState.hasMysteryMan ||
+      !yesClubState.hasDj ||
+      yesClubState.backgroundGuestCount !== 6 ||
+      yesClubState.characterCount !== 8
+    ) {
+      throw new Error(`Expected DJ, 6 bg guests, Mystery Man + Girl + 6 friends in YES Club ending, got ${JSON.stringify(yesClubState)}`);
     }
+    await clickButtonContaining('Hands Up');
+    await wait(400);
     await saveShot('28_club_yes_ending.png');
 
     await clickButtonContaining('OPEN BIRTHDAY LETTER');
@@ -484,12 +532,18 @@ async function runVerification() {
     await wait(500);
     const hasDeclinedCap = await evalInBrowser(`document.body.innerText.includes("No pressure at all")`);
     if (!hasDeclinedCap) throw new Error('Respectful NO bottom caption failed to render');
-    await wait(5200); // direct transition to NO Club ending + girl enters dance floor cleanly
+    await wait(6400); // direct transition to NO Club ending + 3-stage camera sweep settles cleanly
 
     const noClubState = await evalInBrowser(`window.__CLUB_DEBUG__`);
     console.log('  -> NO Club state:', noClubState);
-    if (!noClubState || noClubState.hasMysteryMan !== false || noClubState.characterCount !== 7) {
-      throw new Error(`Mystery Man must be completely ABSENT in NO Club ending! got ${JSON.stringify(noClubState)}`);
+    if (
+      !noClubState ||
+      noClubState.hasMysteryMan !== false ||
+      !noClubState.hasDj ||
+      noClubState.backgroundGuestCount !== 6 ||
+      noClubState.characterCount !== 7
+    ) {
+      throw new Error(`Mystery Man must be completely ABSENT (with DJ + 6 friends + Girl) in NO Club ending! got ${JSON.stringify(noClubState)}`);
     }
     await saveShot('29_club_no_ending.png');
 

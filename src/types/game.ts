@@ -15,7 +15,9 @@ export type AnimationState =
   | 'dance_groove'
   | 'dance_spin'
   | 'dance_freestyle'
-  | 'dance_partner';
+  | 'dance_happy'
+  | 'dance_partner'
+  | 'dj_mix';
 
 export type HeldPropType = 'none' | 'bouquet' | 'alt_bouquet' | 'camera' | 'notepad' | 'momo';
 
@@ -44,7 +46,13 @@ export interface VoiceCaptionCue {
 
 export type HallwayNarrationCue = VoiceCaptionCue;
 
-export type InteractiveStationType = 'witness' | 'witness_desk' | 'scrapbook' | 'evidence_board' | 'colleague';
+export type InteractiveStationType =
+  | 'witness'
+  | 'witness_desk'
+  | 'mystery_recording'
+  | 'scrapbook'
+  | 'evidence_board'
+  | 'colleague';
 
 export interface WitnessData {
   id: string;
@@ -165,6 +173,7 @@ export interface CharacterProps {
   heldProp?: HeldPropType;
   tintVariant?: 'default' | 'colleague';
   characterVariation?: CharacterVariationId;
+  guestAccentColor?: string;
   name?: string;
   role?: string;
   isPlayer?: boolean;
@@ -175,12 +184,33 @@ export interface CharacterProps {
   onPointerOut?: () => void;
 }
 
+export interface MysteryRecordingData {
+  id: string;
+  fileCode: string;
+  label: string;
+  classification: string;
+  sourceLabel: string;
+  duration: string;
+  audioAssetPath: string;
+  unlockRequirement: {
+    minWitnessesInterviewed: number;
+    hint: string;
+  };
+  summaryClue: string;
+  transcriptLines: {
+    id: string;
+    timeLabel: string;
+    text: string;
+  }[];
+}
+
 export interface GameProgressionState {
   chapter: GameChapter;
   interviewedWitnessIds: string[];
   inspectedScrapbookPageIds: string[];
   collectedClueIds: string[];
   completedConnectionIds: string[];
+  mysteryRecordingPlayed: boolean;
   puzzleSolved: boolean;
   proposalOutcome: 'pending' | 'accepted' | 'declined';
   notYetCount: number;

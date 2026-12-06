@@ -29,6 +29,7 @@ import { CinematicSubtitles } from '../components/game/CinematicSubtitles';
 import { PlayerController, CameraOverride, ScriptedPlayerMotion } from '../components/game/PlayerController';
 import { WitnessNPC } from '../components/game/WitnessNPC';
 import { WitnessDialogueModal } from '../components/game/WitnessDialogueModal';
+import { MysteryRecordingModal } from '../components/game/MysteryRecordingModal';
 import { ScrapbookOverlay } from '../components/game/ScrapbookOverlay';
 import { EvidenceBoardOverlay } from '../components/game/EvidenceBoardOverlay';
 import { CarJourneyScene } from '../components/game/CarJourneyScene';
@@ -66,6 +67,7 @@ import {
   resolveActiveNarrationCue,
 } from '../data/hallwayNarration';
 import type {
+  AnimationState,
   GameProgressionState,
   InteractiveStationType,
   NearbyTarget,
@@ -83,7 +85,14 @@ import { soundFx } from '../utils/audio';
 import { bgmManager, resolveMusicScene } from '../utils/musicManager';
 import { hallwayVoicePlayer } from '../utils/hallwayVoicePlayer';
 
-type RoomOverlay = 'none' | 'witness' | 'witness_desk' | 'scrapbook' | 'evidence_board' | 'colleague';
+type RoomOverlay =
+  | 'none'
+  | 'witness'
+  | 'witness_desk'
+  | 'scrapbook'
+  | 'evidence_board'
+  | 'colleague'
+  | 'mystery_recording';
 
 const LoadingVeil: React.FC = () => {
   const { active, progress } = useProgress();
@@ -162,6 +171,7 @@ export const AdventureGamePage: React.FC = () => {
   const [momoTasted, setMomoTasted] = useState(false);
   const [cameraFlash, setCameraFlash] = useState(false);
   const [showFinalLetter, setShowFinalLetter] = useState(false);
+  const [clubDanceMove, setClubDanceMove] = useState<AnimationState>('dance_bounce');
 
   // Persist gameState automatically
   useEffect(() => {
@@ -457,6 +467,20 @@ export const AdventureGamePage: React.FC = () => {
         ],
       };
     }
+    if (activeOverlay === 'mystery_recording') {
+      return {
+        position: [
+          STATION_COORDS.witnessDesk[0] - 1.55,
+          2.05,
+          STATION_COORDS.witnessDesk[2] + 1.85,
+        ] as [number, number, number],
+        lookAt: [
+          STATION_COORDS.witnessDesk[0] - 1.22,
+          0.98,
+          STATION_COORDS.witnessDesk[2] + 0.36,
+        ] as [number, number, number],
+      };
+    }
     if (activeOverlay === 'scrapbook') {
       return {
         position: [STATION_COORDS.scrapbookTable[0] - 1.5, 2.2, STATION_COORDS.scrapbookTable[2] + 1.8] as [
@@ -504,6 +528,12 @@ export const AdventureGamePage: React.FC = () => {
           : [...prev.collectedClueIds, w.associatedBoardCardId],
       };
     });
+  }, []);
+
+  const handleMarkMysteryRecordingPlayed = useCallback(() => {
+    setGameState((prev) =>
+      prev.mysteryRecordingPlayed ? prev : { ...prev, mysteryRecordingPlayed: true }
+    );
   }, []);
 
   // Mark Scrapbook Page & Clue
@@ -610,6 +640,9 @@ export const AdventureGamePage: React.FC = () => {
     } else if (target.type === 'witness_desk') {
       setSelectedWitness(null);
       setActiveOverlay('witness_desk');
+    } else if (target.type === 'mystery_recording') {
+      setSelectedWitness(null);
+      setActiveOverlay('mystery_recording');
     } else if (target.type === 'scrapbook') {
       setActiveOverlay('scrapbook');
     } else if (target.type === 'evidence_board') {
@@ -628,6 +661,9 @@ export const AdventureGamePage: React.FC = () => {
     if (station === 'witness_desk') {
       setSelectedWitness(null);
       setActiveOverlay('witness_desk');
+    } else if (station === 'mystery_recording') {
+      setSelectedWitness(null);
+      setActiveOverlay('mystery_recording');
     } else if (station === 'scrapbook') {
       setActiveOverlay('scrapbook');
     } else if (station === 'evidence_board') {
@@ -778,6 +814,7 @@ export const AdventureGamePage: React.FC = () => {
     setMomoTasted(false);
     setCameraFlash(false);
     setShowFinalLetter(false);
+    setClubDanceMove('dance_bounce');
   };
 
   // Global Pause shortcut ('KeyP') when not in an overlay
@@ -803,6 +840,20 @@ export const AdventureGamePage: React.FC = () => {
   const isInRoomChapter =
     gameState.chapter === 'investigation' ||
     gameState.chapter === 'colleague_alert';
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    if (isInRoomChapter) {
+      (window as unknown as { __ROOM_CAST_DEBUG__?: unknown }).__ROOM_CAST_DEBUG__ = {
+        witnessCount: WITNESS_NPCS.length,
+        hasInvestigator: true,
+        hasColleague: true,
+        totalPhysicalCharacters: WITNESS_NPCS.length + 2,
+      };
+    } else {
+      delete (window as unknown as { __ROOM_CAST_DEBUG__?: unknown }).__ROOM_CAST_DEBUG__;
+    }
+  }, [isInRoomChapter]);
 
   return (
     <div className="relative w-full h-screen overflow-hidden bg-[#faf6f0] select-none font-sans">
@@ -982,6 +1033,7 @@ export const AdventureGamePage: React.FC = () => {
           {gameState.chapter === 'club_celebration' && (
             <ClubCelebrationScene
               endingOutcome={gameState.endingOutcome === 'no' ? 'no' : 'yes'}
+              playerDanceMove={clubDanceMove}
             />
           )}
         </Suspense>
@@ -1259,12 +1311,26 @@ export const AdventureGamePage: React.FC = () => {
             mode="desk"
             activeWitness={selectedWitness}
             interviewedIds={gameState.interviewedWitnessIds}
+            mysteryRecordingPlayed={gameState.mysteryRecordingPlayed}
             onSelectWitness={(w) => setSelectedWitness(w)}
             onMarkInterviewed={handleMarkWitnessInterviewed}
+            onOpenMysteryRecording={() => {
+              soundFx.playInspect();
+              setSelectedWitness(null);
+              setActiveOverlay('mystery_recording');
+            }}
             onClose={() => {
               setActiveOverlay('none');
               setSelectedWitness(null);
             }}
+          />
+        )}
+
+        {activeOverlay === 'mystery_recording' && (
+          <MysteryRecordingModal
+            gameState={gameState}
+            onMarkPlayed={handleMarkMysteryRecordingPlayed}
+            onClose={() => setActiveOverlay('none')}
           />
         )}
 
@@ -1385,14 +1451,50 @@ export const AdventureGamePage: React.FC = () => {
           PHASE 4 & 5: NIGHTCLUB CELEBRATION ACTION PILLS
       ========================================================= */}
       {gameState.chapter === 'club_celebration' && !showFinalLetter && (
-        <div className="fixed bottom-36 inset-x-4 z-30 flex flex-wrap items-center justify-center gap-3 pointer-events-auto">
+        <div className="fixed top-16 inset-x-4 z-30 flex flex-col sm:flex-row items-center justify-center gap-2.5 pointer-events-none">
+          <div className="flex flex-wrap items-center justify-center gap-1.5 px-3 py-1.5 rounded-full bg-[#150e2b]/85 backdrop-blur-md border border-[#b57bff]/45 shadow-lg pointer-events-auto">
+            <span className="text-[10px] font-mono font-bold text-[#c4b5fd] uppercase tracking-wider px-1.5">
+              DANCE:
+            </span>
+            {(
+              [
+                { id: 'dance_bounce', label: 'Bounce' },
+                { id: 'dance_hands_up', label: 'Hands Up' },
+                { id: 'dance_spin', label: 'Spin' },
+                { id: 'dance_happy', label: 'Happy Wave' },
+              ] as { id: AnimationState; label: string }[]
+            ).map((move) => {
+              const active = clubDanceMove === move.id;
+              return (
+                <button
+                  key={move.id}
+                  type="button"
+                  onClick={() => {
+                    soundFx.playKeypress();
+                    setClubDanceMove(move.id);
+                  }}
+                  className={`px-2.5 py-1 rounded-full text-[11px] font-mono font-bold transition-all ${
+                    active
+                      ? 'bg-[#ff77c8] text-[#1d133b] shadow-sm'
+                      : 'bg-[#261a47] text-[#e9d5ff] hover:bg-[#372763]'
+                  }`}
+                >
+                  {move.label}
+                </button>
+              );
+            })}
+            <span className="hidden sm:inline text-[10px] font-mono text-[#9d8cc9] pl-1.5 border-l border-[#4c3880]">
+              WASD move
+            </span>
+          </div>
+
           <button
             type="button"
             onClick={() => {
               soundFx.playCelebration();
               setShowFinalLetter(true);
             }}
-            className="px-6 py-2.5 rounded-full bg-gradient-to-r from-[#ff77c8] via-[#b57bff] to-[#64d2ff] hover:brightness-110 text-[#1d133b] font-mono text-xs sm:text-sm font-black uppercase tracking-wider shadow-2xl flex items-center space-x-2"
+            className="pointer-events-auto px-6 py-2.5 rounded-full bg-gradient-to-r from-[#ff77c8] via-[#b57bff] to-[#64d2ff] hover:brightness-110 text-[#1d133b] font-mono text-xs sm:text-sm font-black uppercase tracking-wider shadow-2xl flex items-center space-x-2"
           >
             <Sparkles className="w-4 h-4" />
             <span>OPEN BIRTHDAY LETTER &amp; GALLERY</span>

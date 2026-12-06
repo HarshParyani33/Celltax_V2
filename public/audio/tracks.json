@@ -1,5 +1,6 @@
 {
-  "note": "Optional map of local royalty-free MP3/OGG soundtrack and voice narration overrides. Leave empty to use built-in procedural Web Audio tracks and timed subtitle fallbacks.",
+  "note": "Optional map of local royalty-free MP3/OGG soundtrack, voice narration, and evidence tape overrides.",
   "availableTracks": {},
-  "availableVoiceNarration": {}
+  "availableVoiceNarration": {},
+  "availableEvidenceAudio": {}
 }

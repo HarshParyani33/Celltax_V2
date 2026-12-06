@@ -13,15 +13,17 @@ import {
   RotateCcw,
 } from 'lucide-react';
 import type { WitnessData } from '../../types/game';
-import { WITNESS_NPCS } from '../../data/witnessGameData';
+import { WITNESS_NPCS, MYSTERY_RECORDING_FILE } from '../../data/witnessGameData';
 import { soundFx } from '../../utils/audio';
 
 interface WitnessDialogueModalProps {
   mode: 'witness' | 'desk';
   activeWitness: WitnessData | null;
   interviewedIds: string[];
+  mysteryRecordingPlayed?: boolean;
   onSelectWitness: (w: WitnessData) => void;
   onMarkInterviewed: (witness: WitnessData) => void;
+  onOpenMysteryRecording?: () => void;
   onClose: () => void;
 }
 
@@ -80,8 +82,10 @@ export const WitnessDialogueModal: React.FC<WitnessDialogueModalProps> = ({
   mode,
   activeWitness,
   interviewedIds,
+  mysteryRecordingPlayed = false,
   onSelectWitness,
   onMarkInterviewed,
+  onOpenMysteryRecording,
   onClose,
 }) => {
   const [showVoiceTranscript, setShowVoiceTranscript] = useState(false);
@@ -263,6 +267,57 @@ export const WitnessDialogueModal: React.FC<WitnessDialogueModalProps> = ({
                   );
                 })}
               </div>
+
+              {/* Separate Classified Audio Folder — NOT one of the 6 Witnesses */}
+              {onOpenMysteryRecording && (
+                <div className="pt-3 border-t border-[#d8c8b4]">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      soundFx.playInspect();
+                      onOpenMysteryRecording();
+                    }}
+                    className="w-full p-4 rounded-2xl bg-[#1f1916] hover:bg-[#2a211d] border-2 border-[#d4af37] text-left text-[#faf6f0] shadow-lg transition-all flex flex-wrap items-center justify-between gap-3"
+                  >
+                    <div className="flex items-center space-x-3.5">
+                      <div className="w-11 h-11 rounded-xl bg-[#8b3a2b] border border-[#d4af37]/70 flex items-center justify-center shrink-0">
+                        <Volume2 className="w-5 h-5 text-[#f5cf6e]" />
+                      </div>
+                      <div>
+                        <div className="text-[10px] font-mono font-bold text-[#f5cf6e] tracking-widest uppercase">
+                          {MYSTERY_RECORDING_FILE.classification} • SEPARATE FROM WITNESSES
+                        </div>
+                        <div className="font-editorial text-lg font-bold text-[#faf6f0]">
+                          {MYSTERY_RECORDING_FILE.label}
+                        </div>
+                        <div className="text-xs font-mono text-[#b9aa9b]">
+                          {MYSTERY_RECORDING_FILE.sourceLabel}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center space-x-2">
+                      <span
+                        className={`px-2.5 py-1 rounded-full text-[10px] font-mono font-bold ${
+                          interviewedIds.length >= MYSTERY_RECORDING_FILE.unlockRequirement.minWitnessesInterviewed
+                            ? 'bg-[#2a3b29] text-[#b4e3ad] border border-[#5b8a57]'
+                            : 'bg-[#452420] text-[#ffb4a8] border border-[#a84b42]'
+                        }`}
+                      >
+                        {interviewedIds.length >= MYSTERY_RECORDING_FILE.unlockRequirement.minWitnessesInterviewed
+                          ? mysteryRecordingPlayed
+                            ? '✓ TAPE HEARD'
+                            : 'DECRYPTED'
+                          : `LOCKED (${interviewedIds.length}/${MYSTERY_RECORDING_FILE.unlockRequirement.minWitnessesInterviewed} WITNESSES)`}
+                      </span>
+                      <span className="px-3 py-1.5 rounded-full bg-[#d4af37] text-[#1f1916] font-mono text-[11px] font-bold flex items-center space-x-1">
+                        <span>OPEN FILE</span>
+                        <ChevronRight className="w-3.5 h-3.5" />
+                      </span>
+                    </div>
+                  </button>
+                </div>
+              )}
             </div>
           ) : (
             /* INDIVIDUAL WITNESS CONVERSATION & MEMORY VIEW */

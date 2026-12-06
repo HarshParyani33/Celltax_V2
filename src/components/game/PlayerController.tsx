@@ -4,6 +4,7 @@ import { useFrame, useThree } from '@react-three/fiber';
 import { Character } from './Character';
 import type {
   AnimationState,
+  CharacterVariationId,
   NearbyTarget,
   RoomBounds,
   RoomObstacle,
@@ -46,6 +47,8 @@ interface PlayerControllerProps {
   cinematicCameraRef?: React.MutableRefObject<CameraOverride | null>;
   scriptedMoveRef?: React.MutableRefObject<ScriptedPlayerMotion | null>;
   forcedAnimState?: AnimationState | null;
+  idleAnimState?: AnimationState;
+  characterVariation?: CharacterVariationId;
   externalPosRef?: React.MutableRefObject<THREE.Vector3>;
   externalRotRef?: React.MutableRefObject<number>;
   companionPosRef?: React.MutableRefObject<THREE.Vector3>;
@@ -71,6 +74,8 @@ export const PlayerController: React.FC<PlayerControllerProps> = ({
   cinematicCameraRef,
   scriptedMoveRef,
   forcedAnimState = null,
+  idleAnimState = 'idle',
+  characterVariation = 'girl_investigator',
   externalPosRef,
   externalRotRef,
   companionPosRef,
@@ -156,6 +161,19 @@ export const PlayerController: React.FC<PlayerControllerProps> = ({
     };
 
     if (enableRoomStations) {
+      // Classified File 07 — Unidentified Audio Recording (front-left desk tray)
+      consider(
+        {
+          type: 'mystery_recording',
+          id: 'file-07-unidentified',
+          label: 'Inspect Unidentified Recording (File 07)',
+          focusPosition: [STATION_COORDS.witnessDesk[0] - 1.2, 1.1, STATION_COORDS.witnessDesk[2]],
+        },
+        STATION_COORDS.mysteryRecordingInteractPoint[0],
+        STATION_COORDS.mysteryRecordingInteractPoint[2],
+        1.7
+      );
+
       // Area A: Witness Desk Folders
       consider(
         {
@@ -352,7 +370,7 @@ export const PlayerController: React.FC<PlayerControllerProps> = ({
     const isRunning = Boolean(keys.current['ShiftLeft'] || keys.current['ShiftRight']);
     const isMoving = !scripted && !isControlLocked && (moveForward !== 0 || moveRight !== 0);
 
-    let targetAnim: AnimationState = forcedAnimState ?? 'idle';
+    let targetAnim: AnimationState = forcedAnimState ?? idleAnimState;
     if (scripted) {
       targetAnim = scripted.anim;
     } else if (!forcedAnimState) {
@@ -361,7 +379,7 @@ export const PlayerController: React.FC<PlayerControllerProps> = ({
       } else if (isMoving) {
         targetAnim = isRunning ? 'run' : 'walk';
       } else {
-        targetAnim = 'idle';
+        targetAnim = idleAnimState;
       }
     }
 
@@ -391,8 +409,8 @@ export const PlayerController: React.FC<PlayerControllerProps> = ({
         typeof scripted.rotY === 'number'
           ? scripted.rotY
           : dist > 0.02
-          ? Math.atan2(dx, dz)
-          : playerRotY.current;
+            ? Math.atan2(dx, dz)
+            : playerRotY.current;
       let rDiff = wantedRot - playerRotY.current;
       while (rDiff > Math.PI) rDiff -= Math.PI * 2;
       while (rDiff < -Math.PI) rDiff += Math.PI * 2;
@@ -421,15 +439,15 @@ export const PlayerController: React.FC<PlayerControllerProps> = ({
         // Resolve room boundary & furniture AABB/circle collisions + dynamic companion circle
         const frameObstacles: RoomObstacle[] = companionPosRef
           ? [
-              ...obstacles,
-              {
-                id: 'live-companion',
-                kind: 'circle',
-                x: companionPosRef.current.x,
-                z: companionPosRef.current.z,
-                radius: 0.42,
-              },
-            ]
+            ...obstacles,
+            {
+              id: 'live-companion',
+              kind: 'circle',
+              x: companionPosRef.current.x,
+              z: companionPosRef.current.z,
+              radius: 0.42,
+            },
+          ]
           : obstacles;
 
         const resolved = resolveMovementCollisions(
@@ -520,7 +538,7 @@ export const PlayerController: React.FC<PlayerControllerProps> = ({
     >
       <Character
         modelPath="/models/characters/player_investigator.glb"
-        characterVariation="girl_investigator"
+        characterVariation={characterVariation}
         animationState={animState}
         isPlayer={true}
         name="Investigator"

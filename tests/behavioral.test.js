@@ -910,6 +910,35 @@ describe('Phase 1 Core Behavioral Logic Tests', () => {
       const joined = HALLWAY_NARRATION_CUES.map((c) => c.text.toLowerCase()).join(' ');
       assert.strictEqual(joined.includes('birthday'), false);
     });
+
+    it('should confirm 6 witnesses and keep Mystery Recording File 07 lock-gated without revealing identities prematurely', async () => {
+      const { WITNESS_NPCS, MYSTERY_RECORDING_FILE } = await import('../src/data/witnessGameData.ts');
+      const { createInitialGameState, isMysteryRecordingDecrypted } = await import(
+        '../src/utils/gameProgression.ts'
+      );
+
+      assert.strictEqual(WITNESS_NPCS.length, 6);
+      assert.strictEqual(MYSTERY_RECORDING_FILE.id, 'file-07-unidentified');
+      assert.strictEqual(MYSTERY_RECORDING_FILE.unlockRequirement.minWitnessesInterviewed, 2);
+
+      const initial = createInitialGameState();
+      assert.strictEqual(initial.mysteryRecordingPlayed, false);
+      assert.strictEqual(isMysteryRecordingDecrypted(initial, MYSTERY_RECORDING_FILE), false);
+
+      const oneWitness = { ...initial, interviewedWitnessIds: ['witness-01'] };
+      assert.strictEqual(isMysteryRecordingDecrypted(oneWitness, MYSTERY_RECORDING_FILE), false);
+
+      const twoWitnesses = { ...initial, interviewedWitnessIds: ['witness-01', 'witness-02'] };
+      assert.strictEqual(isMysteryRecordingDecrypted(twoWitnesses, MYSTERY_RECORDING_FILE), true);
+
+      const textDump = (
+        MYSTERY_RECORDING_FILE.summaryClue +
+        ' ' +
+        MYSTERY_RECORDING_FILE.transcriptLines.map((l) => l.text).join(' ')
+      ).toLowerCase();
+      assert.strictEqual(textDump.includes('birthday'), false);
+      assert.strictEqual(textDump.includes('boyfriend'), false);
+    });
   });
 
 });
