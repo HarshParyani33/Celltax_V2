@@ -35,7 +35,7 @@ function findBrowserPath() {
       const stdout = execSync(cmd, { stdio: ['pipe', 'pipe', 'ignore'], encoding: 'utf8' }).trim();
       const firstLine = stdout.split(/\r?\n/)[0]?.trim();
       if (firstLine && fs.existsSync(firstLine)) return firstLine;
-    } catch {}
+    } catch { }
   }
 
   throw new Error('No Chromium-based browser found.');
@@ -44,6 +44,8 @@ function findBrowserPath() {
 const BROWSER_PATH = findBrowserPath();
 const USER_DATA_DIR = path.resolve('temp_chrome_3d_test_dir');
 const DEBUG_PORT = 9339;
+const PREVIEW_PORT = process.env.PREVIEW_PORT || '5173';
+const BASE_URL = `http://127.0.0.1:${PREVIEW_PORT}`;
 
 let chromeProc = null;
 let ws = null;
@@ -112,7 +114,7 @@ async function getDebuggerUrl() {
       const list = JSON.parse(json);
       const page = list.find((item) => item.type === 'page');
       if (page && page.webSocketDebuggerUrl) return page.webSocketDebuggerUrl;
-    } catch {}
+    } catch { }
     await wait(250);
   }
   throw new Error('Failed to connect to Chrome DevTools port ' + DEBUG_PORT);
@@ -128,7 +130,7 @@ async function runVerification() {
       '--no-first-run',
       '--no-default-browser-check',
       '--window-size=1440,960',
-      'http://localhost:5173/game',
+      `${BASE_URL}/`,
     ]);
 
     const wsUrl = await getDebuggerUrl();
@@ -162,10 +164,14 @@ async function runVerification() {
     await cdpSend('Page.enable');
     await cdpSend('Network.enable');
 
-    console.log('2. Opening /game cleanly (clearing prior state)...');
-    await cdpSend('Page.navigate', { url: 'http://localhost:5173/game' });
-    await wait(1600);
-    await evalInBrowser(`window.localStorage.removeItem('celltax_3d_adventure_progression_v1')`);
+    console.log('2. Checking /archive redirects to / and opening root / cleanly...');
+    await cdpSend('Page.navigate', { url: `${BASE_URL}/archive` });
+    await wait(900);
+    const redirectedPath = await evalInBrowser(`window.location.pathname`);
+    if (redirectedPath !== '/') {
+      throw new Error(`Expected legacy /archive route to redirect to /, got ${redirectedPath}`);
+    }
+    await evalInBrowser(`window.localStorage.removeItem('celltax_3d_adventure_progression_v2')`);
     await cdpSend('Page.reload');
     await wait(2600);
 
@@ -177,9 +183,18 @@ async function runVerification() {
     if (loadedModels.size < 9) throw new Error('Not all 9 GLBs loaded');
     if (failedRequests.length > 0) throw new Error('Failed GLB requests: ' + failedRequests.join(', '));
 
-    console.log('3. Starting investigation from Intro briefing...');
+    console.log('3. Testing audio controls & starting investigation from Intro briefing...');
+    await clickButtonContaining('SOUND OFF');
+    await wait(250);
+    await evalInBrowser(`document.querySelector('button[aria-label="Open audio volume controls"]').click()`);
+    await wait(250);
+    const hasMixer = await evalInBrowser(`document.body.innerText.includes("SOUNDTRACK MIXER")`);
+    if (!hasMixer) throw new Error('Audio mixer controls failed to open');
+    await evalInBrowser(`document.querySelector('button[aria-label="Close audio mixer"]').click()`);
+    await wait(200);
+
     await clickButtonContaining('BEGIN INVESTIGATION');
-    await wait(700);
+    await wait(1200);
     await saveShot('12_3d_investigation_room.png');
 
     console.log('4. Testing real WASD + Shift movement & wall collision...');
@@ -324,20 +339,50 @@ async function runVerification() {
     const hasAccepted = await evalInBrowser(`document.body.innerText.includes("SHE SAID YES")`);
     if (!hasAccepted) throw new Error('YES! acceptance state missing');
 
-    console.log('12. Testing Date Scene & Final Birthday Letter...');
+    console.log('12. Testing Romantic Seaside Dinner Date Scene & Final Birthday Letter...');
     await clickButtonContaining('GO ON OUR DATE');
-    await wait(1100);
-    await clickButtonContaining('SIT TOGETHER ON BLANKET');
-    await wait(1000);
+    await wait(1400);
+    await saveShot('19_dinner_walking.png');
+
+    await clickButtonContaining('SIT FOR DINNER');
+    await wait(1400);
+    await saveShot('20_dinner_seated.png');
+
     await clickButtonContaining('TAKE FIRST DATE PHOTO');
-    await wait(800);
-    await saveShot('19_3d_date_scene.png');
+    await wait(1100);
+    await saveShot('21_dinner_photo.png');
 
     await clickButtonContaining('OPEN FINAL BIRTHDAY LETTER');
     await wait(600);
     const hasLetter = await evalInBrowser(`document.body.innerText.includes("To My Favorite Detective")`);
     if (!hasLetter) throw new Error('Final Birthday Letter failed to open');
-    await saveShot('20_3d_final_birthday_letter.png');
+    await saveShot('22_final_birthday_letter.png');
+
+    console.log('13. Verifying respectful NO proposal branch and top-HUD RESTART button...');
+    await evalInBrowser(`(() => {
+      const saved = JSON.parse(window.localStorage.getItem('celltax_3d_adventure_progression_v2') || '{}');
+      saved.chapter = 'overlook_explore';
+      saved.proposalOutcome = 'pending';
+      window.localStorage.setItem('celltax_3d_adventure_progression_v2', JSON.stringify(saved));
+    })()`);
+    await cdpSend('Page.reload');
+    await wait(2000);
+    await clickButtonContaining('APPROACH PARTNER');
+    await wait(3200);
+    for (let i = 0; i < 2; i++) {
+      await clickButtonContaining('LISTEN');
+      await wait(350);
+    }
+    await clickButtonContaining('NO.');
+    await wait(500);
+    const hasDeclined = await evalInBrowser(`document.body.innerText.includes("WITH WARMTH & RESPECT")`);
+    if (!hasDeclined) throw new Error('Respectful NO proposal branch failed to render');
+
+    // Verify top-HUD RESTART immediately returns to opening Intro Briefing
+    await evalInBrowser(`document.querySelector('button[aria-label="Restart adventure from beginning"]').click()`);
+    await wait(450);
+    const hasIntroReset = await evalInBrowser(`document.body.innerText.includes("BEGIN INVESTIGATION")`);
+    if (!hasIntroReset) throw new Error('Top-HUD RESTART button did not reset game back to intro');
 
     if (consoleErrors.length > 0) console.warn('Console errors:', consoleErrors);
     if (pageExceptions.length > 0) throw new Error('Uncaught page exceptions: ' + pageExceptions.join(', '));
@@ -348,7 +393,7 @@ async function runVerification() {
     if (chromeProc) chromeProc.kill();
     try {
       if (fs.existsSync(USER_DATA_DIR)) fs.rmSync(USER_DATA_DIR, { recursive: true, force: true });
-    } catch {}
+    } catch { }
   }
 }
 

@@ -679,7 +679,7 @@ export const DATE_SCENE_DIALOGUE: { speaker: string; line: string }[] = [
   },
   {
     speaker: 'Colleague',
-    line: "Come sit with me—sunset looks even better from this blanket.",
+    line: "Come sit with me—the candles are lit, and the ocean sunset is all ours.",
   },
   {
     speaker: 'Colleague',

@@ -797,4 +797,74 @@ describe('Phase 1 Core Behavioral Logic Tests', () => {
     });
   });
 
+  describe('Phase 5 Centralized Soundtrack & Audio Controls', () => {
+    it('should provide all 11 scene music tracks, clamp volumes cleanly, and resolve distinct tracks per chapter', async () => {
+      const { MUSIC_TRACK_CATALOG, resolveMusicScene } = await import('../src/data/musicCatalog.ts');
+
+      const expectedIds = [
+        'menu',
+        'briefing',
+        'investigation',
+        'witness',
+        'scrapbook',
+        'evidence_board',
+        'car_journey',
+        'identity_reveal',
+        'proposal',
+        'dinner_date',
+        'birthday_letter',
+      ];
+      for (const id of expectedIds) {
+        assert.ok(MUSIC_TRACK_CATALOG[id], `Missing soundtrack entry for ${id}`);
+        assert.ok(MUSIC_TRACK_CATALOG[id].assetPath.includes('/audio/bgm/'), `Missing audio path for ${id}`);
+      }
+
+      assert.strictEqual(
+        resolveMusicScene({ chapter: 'intro', activeOverlay: 'none', showFinalLetter: false, isPaused: false }),
+        'menu'
+      );
+      assert.strictEqual(
+        resolveMusicScene({ chapter: 'investigation', activeOverlay: 'witness', showFinalLetter: false, isPaused: false }),
+        'witness'
+      );
+      assert.strictEqual(
+        resolveMusicScene({ chapter: 'investigation', activeOverlay: 'scrapbook', showFinalLetter: false, isPaused: false }),
+        'scrapbook'
+      );
+      assert.strictEqual(
+        resolveMusicScene({ chapter: 'investigation', activeOverlay: 'evidence_board', showFinalLetter: false, isPaused: false }),
+        'evidence_board'
+      );
+      assert.strictEqual(
+        resolveMusicScene({ chapter: 'car_cutscene', activeOverlay: 'none', showFinalLetter: false, isPaused: false }),
+        'car_journey'
+      );
+      assert.strictEqual(
+        resolveMusicScene({ chapter: 'identity_reveal', activeOverlay: 'none', showFinalLetter: false, isPaused: false }),
+        'identity_reveal'
+      );
+      assert.strictEqual(
+        resolveMusicScene({ chapter: 'proposal', activeOverlay: 'none', showFinalLetter: false, isPaused: false }),
+        'proposal'
+      );
+      assert.strictEqual(
+        resolveMusicScene({ chapter: 'date_scene', activeOverlay: 'none', showFinalLetter: false, isPaused: false }),
+        'dinner_date'
+      );
+      assert.strictEqual(
+        resolveMusicScene({ chapter: 'date_scene', activeOverlay: 'none', showFinalLetter: true, isPaused: false }),
+        'birthday_letter'
+      );
+
+      // Verify independent volume clamping & restoration
+      const origBgm = soundFx.getBgmVolume();
+      const origSfx = soundFx.getSfxVolume();
+      assert.strictEqual(soundFx.setBgmVolume(1.4), 1);
+      assert.strictEqual(soundFx.setBgmVolume(-0.2), 0);
+      assert.strictEqual(soundFx.setSfxVolume(0.82), 0.82);
+      soundFx.setBgmVolume(origBgm);
+      soundFx.setSfxVolume(origSfx);
+    });
+  });
+
 });

@@ -4,6 +4,7 @@ import { useFrame, useThree } from '@react-three/fiber';
 import { Html, Sparkles as DreiSparkles } from '@react-three/drei';
 import { Character } from './Character';
 import { PlayerController } from './PlayerController';
+import { SunsetSeasideBackdrop } from './SunsetSeasideBackdrop';
 import type {
   AnimationState,
   HeldPropType,
@@ -29,20 +30,20 @@ interface OverlookRevealAndProposalSceneProps {
 }
 
 const OVERLOOK_BOUNDS: RoomBounds = {
-  minX: -7.5,
-  maxX: 7.5,
+  minX: -8.0,
+  maxX: 8.0,
   minZ: -6.5,
   maxZ: 6.5,
 };
 
 const OVERLOOK_OBSTACLES: RoomObstacle[] = [
-  // Parked convertible car on South-West edge of overlook
-  { id: 'parked-car', kind: 'box', minX: -6.4, maxX: -3.2, minZ: 1.5, maxZ: 5.5 },
+  // Parked convertible car on South-West corner of terrace arrival lane
+  { id: 'parked-car', kind: 'box', minX: -6.8, maxX: -3.6, minZ: 1.5, maxZ: 5.5 },
   // Colleague waiting near flower arch
   { id: 'colleague-arch', kind: 'circle', x: 0, z: -3.2, radius: 0.65 },
   // Flower arch posts
-  { id: 'arch-left', kind: 'circle', x: -1.8, z: -4.2, radius: 0.4 },
-  { id: 'arch-right', kind: 'circle', x: 1.8, z: -4.2, radius: 0.4 },
+  { id: 'arch-left', kind: 'circle', x: -1.9, z: -4.4, radius: 0.4 },
+  { id: 'arch-right', kind: 'circle', x: 1.9, z: -4.4, radius: 0.4 },
 ];
 
 export const OverlookRevealAndProposalScene: React.FC<OverlookRevealAndProposalSceneProps> = ({
@@ -88,10 +89,10 @@ export const OverlookRevealAndProposalScene: React.FC<OverlookRevealAndProposalS
     const t = state.clock.elapsedTime;
 
     if (mode === 'identity_reveal') {
-      // Gentle cinematic sunset orbit around the reveal pair
-      const orbitAngle = Math.sin(t * 0.25) * 0.35;
-      camTarget.current.set(2.8 + orbitAngle * 1.4, 2.1, 2.2);
-      lookTarget.current.set(0, 1.25, -1.2);
+      // Gentle cinematic sunset orbit keeping ocean horizon & glow visible behind both characters
+      const orbitAngle = Math.sin(t * 0.22) * 0.24;
+      camTarget.current.set(2.35 + orbitAngle * 0.85, 1.72, 1.85);
+      lookTarget.current.set(0, 1.24, -1.65);
       camera.position.lerp(camTarget.current, Math.min(1, delta * 3.0));
       camera.lookAt(lookTarget.current);
     } else if (mode === 'proposal' || mode === 'proposal_declined_ending') {
@@ -124,11 +125,11 @@ export const OverlookRevealAndProposalScene: React.FC<OverlookRevealAndProposalS
         colleagueGroupRef.current.rotation.y = 0;
       }
 
-      // Romantic medium-close two-shot framing both characters against the sunset ocean
+      // Romantic medium two-shot framing both characters clearly with twilight ocean horizon behind
       const camPos: [number, number, number] =
-        proposalStep === 'kneeling' ? [2.15, 1.5, 1.15] : [2.8, 1.95, 1.5];
+        proposalStep === 'kneeling' ? [2.15, 1.48, 1.38] : [2.55, 1.85, 1.65];
       camTarget.current.set(...camPos);
-      lookTarget.current.set(0, 1.05, -0.75);
+      lookTarget.current.set(0, 1.08, -1.55);
       camera.position.lerp(camTarget.current, Math.min(1, delta * 3.2));
       camera.lookAt(lookTarget.current);
     }
@@ -168,70 +169,26 @@ export const OverlookRevealAndProposalScene: React.FC<OverlookRevealAndProposalS
 
   return (
     <group name="scenicOverlookScene">
-      {/* Golden-Hour Sky & Atmosphere */}
-      <color attach="background" args={['#f6b88d']} />
-      <fog attach="fog" args={['#f6be98', 16, 60]} />
-
-      <ambientLight intensity={proposalStep === 'accepted' ? 0.9 : 0.72} color="#ffebd4" />
-      <hemisphereLight color="#ffd6a8" groundColor="#785947" intensity={0.75} />
-      <directionalLight
-        position={[0, 9, -22]}
-        intensity={proposalStep === 'accepted' ? 2.1 : 1.65}
-        color="#ffc47a"
-        castShadow
-        shadow-mapSize={[2048, 2048]}
-      />
-
-      {/* Extra romantic warm glow when proposal accepted */}
-      {proposalStep === 'accepted' && (
-        <pointLight position={[0, 2.4, -0.8]} intensity={3.5} distance={10} color="#ffe08a" />
-      )}
-
-      {/* Horizon Sunset Sun Sphere & Shimmering Ocean */}
-      <mesh position={[0, 5.2, -38]}>
-        <sphereGeometry args={[5.5, 24, 24]} />
-        <meshBasicMaterial color="#ffe59e" />
-      </mesh>
-      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -4.5, -24]}>
-        <planeGeometry args={[120, 60]} />
-        <meshStandardMaterial color="#d98773" roughness={0.3} metalness={0.3} />
-      </mesh>
-
-      {/* Cliff Overlook Stone Terrace Platform */}
-      <mesh position={[0, -1.0, 0]} receiveShadow>
-        <boxGeometry args={[17, 2.0, 15]} />
-        <meshStandardMaterial color="#8c7b6b" roughness={0.92} />
-      </mesh>
-      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.01, 0]} receiveShadow>
-        <planeGeometry args={[16.2, 14.2]} />
-        <meshStandardMaterial color="#ebdccb" roughness={0.85} />
-      </mesh>
-
-      {/* Scenic Wooden/Stone Railing along North Ocean Edge */}
-      <group position={[0, 0, -6.9]}>
-        {[-6.5, -4.0, -1.5, 1.5, 4.0, 6.5].map((rx, i) => (
-          <mesh key={i} position={[rx, 0.55, 0]} castShadow>
-            <boxGeometry args={[0.25, 1.1, 0.25]} />
-            <meshStandardMaterial color="#6e4b35" roughness={0.8} />
-          </mesh>
-        ))}
-        <mesh position={[0, 1.05, 0]} castShadow>
-          <boxGeometry args={[14.0, 0.14, 0.22]} />
-          <meshStandardMaterial color="#7d563c" roughness={0.75} />
-        </mesh>
-      </group>
+      {/* Shared Romantic Pink-Purple Seaside Sunset World */}
+      <SunsetSeasideBackdrop celebrateGlow={proposalStep === 'accepted'} />
 
       {/* Glowing Flower Archway on the Overlook Terrace */}
-      <group position={[0, 0, -4.2]}>
-        {[-1.8, 1.8].map((ax, i) => (
-          <mesh key={i} position={[ax, 1.65, 0]} castShadow>
-            <cylinderGeometry args={[0.12, 0.14, 3.3, 8]} />
-            <meshStandardMaterial color="#593a28" roughness={0.8} />
-          </mesh>
+      <group position={[0, 0.03, -4.4]}>
+        {[-1.9, 1.9].map((ax, i) => (
+          <group key={i} position={[ax, 0, 0]}>
+            <mesh position={[0, 0.14, 0]} castShadow receiveShadow>
+              <boxGeometry args={[0.38, 0.28, 0.38]} />
+              <meshStandardMaterial color="#dfd1c8" roughness={0.82} />
+            </mesh>
+            <mesh position={[0, 1.72, 0]} castShadow>
+              <cylinderGeometry args={[0.09, 0.11, 3.2, 8]} />
+              <meshStandardMaterial color="#4a3538" roughness={0.68} />
+            </mesh>
+          </group>
         ))}
-        <mesh position={[0, 3.3, 0]} castShadow>
-          <boxGeometry args={[3.9, 0.22, 0.24]} />
-          <meshStandardMaterial color="#593a28" roughness={0.8} />
+        <mesh position={[0, 3.32, 0]} castShadow>
+          <boxGeometry args={[4.15, 0.18, 0.2]} />
+          <meshStandardMaterial color="#4a3538" roughness={0.68} />
         </mesh>
         {/* Warm Floral Garland & Hanging Fairy Bulbs */}
         {[-1.4, -0.7, 0, 0.7, 1.4].map((fx, i) => (
@@ -255,45 +212,25 @@ export const OverlookRevealAndProposalScene: React.FC<OverlookRevealAndProposalS
         ))}
       </group>
 
-      {/* Wildflower Bushes Framing the Terrace */}
-      {[
-        [-5.2, -5.0],
-        [-6.2, -3.5],
-        [5.4, -5.2],
-        [6.1, -2.8],
-        [5.8, 3.5],
-      ].map(([wx, wz], idx) => (
-        <group key={idx} position={[wx, 0, wz]}>
-          <mesh position={[0, 0.26, 0]} castShadow>
-            <dodecahedronGeometry args={[0.45, 0]} />
-            <meshStandardMaterial color="#5c8252" roughness={0.88} />
-          </mesh>
-          <mesh position={[0.14, 0.45, 0.12]}>
-            <dodecahedronGeometry args={[0.14, 0]} />
-            <meshStandardMaterial color={idx % 2 === 0 ? '#f295a2' : '#ffd573'} />
-          </mesh>
-        </group>
-      ))}
-
       {/* Parked Convertible Car behind them (South-West edge) */}
-      <group position={[-4.8, 0, 3.5]} rotation={[0, 0.35, 0]}>
-        <mesh position={[0, 0.56, 0]} castShadow receiveShadow>
-          <boxGeometry args={[1.9, 0.6, 4.0]} />
+      <group position={[-5.1, 0.03, 3.5]} rotation={[0, 0.35, 0]}>
+        <mesh position={[0, 0.52, 0]} castShadow receiveShadow>
+          <boxGeometry args={[1.85, 0.56, 3.8]} />
           <meshStandardMaterial color="#c96b59" roughness={0.5} />
         </mesh>
-        <mesh position={[0, 0.9, -0.2]} castShadow>
-          <boxGeometry args={[1.65, 0.25, 1.4]} />
+        <mesh position={[0, 0.85, -0.2]} castShadow>
+          <boxGeometry args={[1.6, 0.22, 1.35]} />
           <meshStandardMaterial color="#ebdccb" roughness={0.8} />
         </mesh>
       </group>
 
-      {/* Ambient Floating Golden Sparkles (extra intense during acceptance!) */}
+      {/* Subtle Dusk Floating Sparkles */}
       <DreiSparkles
-        count={proposalStep === 'accepted' ? 120 : 45}
-        scale={[12, 4.5, 10]}
-        size={proposalStep === 'accepted' ? 5 : 2.5}
-        speed={proposalStep === 'accepted' ? 0.9 : 0.35}
-        color={proposalStep === 'accepted' ? '#ff9ebb' : '#ffe082'}
+        count={proposalStep === 'accepted' ? 85 : 32}
+        scale={[12, 4.2, 10]}
+        size={proposalStep === 'accepted' ? 4.4 : 2.2}
+        speed={proposalStep === 'accepted' ? 0.85 : 0.3}
+        color={proposalStep === 'accepted' ? '#ff9ebb' : '#ffd9a6'}
       />
 
       {/* =========================================================
@@ -315,7 +252,7 @@ export const OverlookRevealAndProposalScene: React.FC<OverlookRevealAndProposalS
           <group position={[0, 0, -3.2]}>
             <Character
               modelPath="/models/characters/player_investigator.glb"
-              tintVariant="colleague"
+              characterVariation="boy_investigator"
               heldProp="bouquet"
               animationState="wave"
               rotation={[0, 0, 0]}
@@ -342,6 +279,7 @@ export const OverlookRevealAndProposalScene: React.FC<OverlookRevealAndProposalS
           >
             <Character
               modelPath="/models/characters/player_investigator.glb"
+              characterVariation="girl_investigator"
               animationState={playerAnim}
               heldProp={playerProp}
             />
@@ -355,7 +293,7 @@ export const OverlookRevealAndProposalScene: React.FC<OverlookRevealAndProposalS
           >
             <Character
               modelPath="/models/characters/player_investigator.glb"
-              tintVariant="colleague"
+              characterVariation="boy_investigator"
               animationState={colleagueAnim}
               heldProp={colleagueProp}
             />

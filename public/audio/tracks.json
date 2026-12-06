@@ -1,0 +1,4 @@
+{
+  "note": "Optional map of local royalty-free MP3/OGG soundtrack overrides. Leave empty to use built-in procedural Web Audio tracks.",
+  "availableTracks": {}
+}

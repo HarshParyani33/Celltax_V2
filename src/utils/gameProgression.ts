@@ -5,7 +5,7 @@ import type {
   GameProgressionState,
 } from '../types/game';
 
-export const GAME_STORAGE_KEY = 'celltax_3d_adventure_progression_v1';
+export const GAME_STORAGE_KEY = 'celltax_3d_adventure_progression_v2';
 
 export const NOT_YET_RESPONSES: string[] = [
   "Okay. Fair enough. I'll ask again.",

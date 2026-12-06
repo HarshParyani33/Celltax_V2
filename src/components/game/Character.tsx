@@ -3,15 +3,7 @@ import * as THREE from 'three';
 import { useFrame } from '@react-three/fiber';
 import { useGLTF } from '@react-three/drei';
 import type { CharacterProps, HeldPropType } from '../../types/game';
-
-interface RigPivots {
-  head: THREE.Group;
-  torso: THREE.Group;
-  leftArm: THREE.Group;
-  rightArm: THREE.Group;
-  leftLeg: THREE.Group;
-  rightLeg: THREE.Group;
-}
+import { applyCharacterCustomization, type RigPivotGroups } from './CharacterCustomizations';
 
 // World-space anatomical pivots for the 2.15-unit stylized characters
 const PIVOT_COORDS = {
@@ -95,6 +87,7 @@ export const Character: React.FC<CharacterProps> = ({
   animationState = 'idle',
   heldProp = 'none',
   tintVariant = 'default',
+  characterVariation = 'default',
   name: _name,
   isPlayer: _isPlayer = false,
   isHighlighted = false,
@@ -184,20 +177,6 @@ export const Character: React.FC<CharacterProps> = ({
         worldPivot = PIVOT_COORDS.torso;
       }
 
-      // Colleague colorway differentiation while keeping identical silhouette quality
-      if (tintVariant === 'colleague') {
-        const mat = mesh.material as THREE.MeshStandardMaterial;
-        if (mat && mat.color) {
-          if (/torso|upper_arm/i.test(n)) {
-            mat.color.set('#3f5b76'); // Deep slate-navy partner jacket
-          } else if (/scarf/i.test(n)) {
-            mat.color.set('#c25e5e'); // Warm crimson scarf
-          } else if (/leg/i.test(n)) {
-            mat.color.set('#382f2d'); // Dark espresso trousers
-          }
-        }
-      }
-
       mesh.position.set(
         mesh.position.x - worldPivot[0],
         mesh.position.y - worldPivot[1],
@@ -206,7 +185,7 @@ export const Character: React.FC<CharacterProps> = ({
       targetGroup.add(mesh);
     });
 
-    const rigPivots: RigPivots = {
+    const rigPivots: RigPivotGroups = {
       head: headGroup,
       torso: torsoGroup,
       leftArm: leftArmGroup,
@@ -215,8 +194,16 @@ export const Character: React.FC<CharacterProps> = ({
       rightLeg: rightLegGroup,
     };
 
+    applyCharacterCustomization(
+      meshes,
+      rigPivots,
+      PIVOT_COORDS,
+      characterVariation,
+      tintVariant
+    );
+
     return { rootObject: root, pivots: rigPivots };
-  }, [scene, tintVariant]);
+  }, [scene, tintVariant, characterVariation]);
 
   // Attach Three.js held prop group to rightArmPivot when heldProp !== 'none'
   const propAnchorRef = useRef<THREE.Group>(null);
@@ -466,6 +453,15 @@ export const Character: React.FC<CharacterProps> = ({
     rightLeg.position.y = THREE.MathUtils.lerp(rightLeg.position.y, targetRightLegY, dtLerp);
     leftLeg.position.z = THREE.MathUtils.lerp(leftLeg.position.z, targetLeftLegZ, dtLerp);
     rightLeg.position.z = THREE.MathUtils.lerp(rightLeg.position.z, targetRightLegZ, dtLerp);
+
+    // Keep stylized flared prom skirt draped naturally over the lap when seated
+    const promSkirt = torso.getObjectByName('promSkirtPivot');
+    if (promSkirt) {
+      const targetSkirtRotX = animationState === 'sit' ? -0.52 : 0;
+      const targetSkirtScaleY = animationState === 'sit' ? 0.84 : 1;
+      promSkirt.rotation.x = THREE.MathUtils.lerp(promSkirt.rotation.x, targetSkirtRotX, dtLerp);
+      promSkirt.scale.y = THREE.MathUtils.lerp(promSkirt.scale.y, targetSkirtScaleY, dtLerp);
+    }
   });
 
   const parsedRotation: [number, number, number] =

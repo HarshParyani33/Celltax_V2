@@ -581,7 +581,7 @@ export const InvestigationRoomEnvironment: React.FC<InvestigationRoomEnvironment
       <group position={COLLEAGUE_POSITION} name="colleaguePartner">
         <Character
           modelPath="/models/characters/player_investigator.glb"
-          tintVariant="colleague"
+          characterVariation="boy_investigator"
           rotation={[0, 0.45, 0]}
           animationState={isColleagueTalking ? 'talk' : puzzleSolved ? 'wave' : 'idle'}
           isHighlighted={isColleagueNear || puzzleSolved}

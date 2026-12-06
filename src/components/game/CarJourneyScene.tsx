@@ -234,6 +234,7 @@ export const CarJourneyScene: React.FC<CarJourneySceneProps> = ({ dialogueStep }
         <group position={[0.45, 0.32, -0.35]} rotation={[0, -0.12, 0]}>
           <Character
             modelPath="/models/characters/player_investigator.glb"
+            characterVariation="girl_investigator"
             animationState="sit"
             scale={0.85}
           />
@@ -242,7 +243,7 @@ export const CarJourneyScene: React.FC<CarJourneySceneProps> = ({ dialogueStep }
         <group position={[-0.45, 0.32, -0.35]} rotation={[0, 0.12, 0]}>
           <Character
             modelPath="/models/characters/player_investigator.glb"
-            tintVariant="colleague"
+            characterVariation="boy_investigator"
             animationState="sit"
             scale={0.85}
           />

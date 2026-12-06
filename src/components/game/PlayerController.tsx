@@ -419,6 +419,7 @@ export const PlayerController: React.FC<PlayerControllerProps> = ({
     >
       <Character
         modelPath="/models/characters/player_investigator.glb"
+        characterVariation="girl_investigator"
         animationState={animState}
         isPlayer={true}
         name="Investigator"

@@ -1,10 +1,8 @@
 import React, { useState, useEffect, Suspense, useCallback } from 'react';
-import { Link } from 'react-router-dom';
 import { Canvas } from '@react-three/fiber';
 import { useProgress } from '@react-three/drei';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
-  ArrowLeft,
   ArrowRight,
   BookOpen,
   Camera,
@@ -19,9 +17,8 @@ import {
   RotateCcw,
   Sparkles,
   Users,
-  Volume2,
-  VolumeX,
 } from 'lucide-react';
+import { AudioSettingsControl } from '../components/game/AudioSettingsControl';
 import { InvestigationRoomEnvironment } from '../components/game/InvestigationRoomEnvironment';
 import { PlayerController } from '../components/game/PlayerController';
 import { WitnessNPC } from '../components/game/WitnessNPC';
@@ -60,6 +57,7 @@ import {
   transitionChapterSafely,
 } from '../utils/gameProgression';
 import { soundFx } from '../utils/audio';
+import { bgmManager, resolveMusicScene } from '../utils/musicManager';
 
 type RoomOverlay = 'none' | 'witness' | 'witness_desk' | 'scrapbook' | 'evidence_board' | 'colleague';
 
@@ -94,7 +92,6 @@ export const AdventureGamePage: React.FC = () => {
   const [selectedWitness, setSelectedWitness] = useState<WitnessData | null>(null);
   const [nearbyTarget, setNearbyTarget] = useState<NearbyTarget | null>(null);
   const [isPaused, setIsPaused] = useState(false);
-  const [muted, setMuted] = useState(soundFx.getMuted());
 
   // Sub-states for dialogue & cutscenes
   const [colleagueAlertStep, setColleagueAlertStep] = useState(0);
@@ -122,15 +119,26 @@ export const AdventureGamePage: React.FC = () => {
     setGameState(next);
   }, []);
 
-  const handleToggleSound = () => {
-    const isNowMuted = soundFx.toggleMute();
-    setMuted(isNowMuted);
-    if (!isNowMuted) {
-      soundFx.playKeypress();
-    }
-  };
+  // Resolve active background soundtrack scene cleanly without restarting identical room tracks
+  const currentMusicScene = resolveMusicScene({
+    chapter: gameState.chapter,
+    activeOverlay,
+    showFinalLetter,
+    isPaused,
+  });
 
-  // Smoothly auto-advance ambient sunset chords when transitioning chapters if sound is active
+  useEffect(() => {
+    bgmManager.setScene(currentMusicScene);
+  }, [currentMusicScene]);
+
+  // Clean up background music cleanly on unmount
+  useEffect(() => {
+    return () => {
+      bgmManager.stopAll();
+    };
+  }, []);
+
+  // Subtle ambient sunset chord flourish on scenic transitions if audio is unmuted
   useEffect(() => {
     if (gameState.chapter === 'car_cutscene' || gameState.chapter === 'date_scene') {
       soundFx.playSunsetChord();
@@ -345,18 +353,26 @@ export const AdventureGamePage: React.FC = () => {
     setTimeout(() => setCameraFlash(false), 320);
   };
 
-  // Reset entire 3D game
+  // Reset entire 3D game cleanly back to Intro Briefing
   const handleRestartAdventure = () => {
     soundFx.playKeypress();
     const clean = resetGameState();
     setGameState(clean);
     setActiveOverlay('none');
     setSelectedWitness(null);
+    setNearbyTarget(null);
     setIsPaused(false);
-    setShowFinalLetter(false);
+    setColleagueAlertStep(0);
+    setCarDialogueStep(0);
+    setRevealDialogueStep(0);
     setProposalStep('walking');
+    setProposalLineIdx(0);
     setNotYetLine(null);
     setUseAltBouquet(false);
+    setDateStage('walking');
+    setDateDialogueIdx(0);
+    setCameraFlash(false);
+    setShowFinalLetter(false);
   };
 
   // Global Pause shortcut ('KeyP') when not in an overlay
@@ -386,7 +402,7 @@ export const AdventureGamePage: React.FC = () => {
       <Canvas
         shadows
         dpr={[1, 2]}
-        camera={{ position: [0, 5.2, 10.5], fov: 48 }}
+        camera={{ position: [0, 3.2, 6.8], fov: 48 }}
         className="w-full h-full cursor-grab active:cursor-grabbing"
       >
         <Suspense fallback={null}>
@@ -467,14 +483,10 @@ export const AdventureGamePage: React.FC = () => {
       ========================================================= */}
       <header className="absolute top-0 inset-x-0 z-20 flex flex-wrap items-center justify-between gap-2 p-3 sm:px-6 bg-gradient-to-b from-[#faf6f0]/95 via-[#faf6f0]/75 to-transparent pointer-events-auto">
         <div className="flex items-center space-x-2.5">
-          <Link
-            to="/archive"
-            onClick={() => soundFx.playKeypress()}
-            className="flex items-center space-x-1.5 px-3.5 py-1.5 rounded-full bg-[#fdfbf7] border border-[#d8c8b4] hover:border-[#8b3a2b] text-[#38261e] text-xs font-mono font-bold shadow-sm transition-colors"
-          >
-            <ArrowLeft className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">EXIT TO ARCHIVE</span>
-          </Link>
+          <div className="flex items-center space-x-1.5 px-3.5 py-1.5 rounded-full bg-[#fdfbf7] border border-[#c5a059] text-[#38261e] text-xs font-mono font-bold shadow-sm">
+            <Compass className="w-3.5 h-3.5 text-[#8b3a2b]" />
+            <span>OPERATION: FIND HER</span>
+          </div>
 
           {/* Compact Investigation Progress Pills */}
           {isInRoomChapter && (
@@ -516,6 +528,18 @@ export const AdventureGamePage: React.FC = () => {
         </div>
 
         <div className="flex items-center space-x-2">
+          {gameState.chapter !== 'intro' && (
+            <button
+              type="button"
+              onClick={handleRestartAdventure}
+              className="px-3 py-1.5 rounded-full bg-[#fdfbf7] border border-[#d8c8b4] hover:border-[#8b3a2b] text-[#8b3a2b] text-xs font-mono font-bold flex items-center space-x-1.5 shadow-sm transition-colors"
+              aria-label="Restart adventure from beginning"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">RESTART</span>
+            </button>
+          )}
+
           <button
             type="button"
             onClick={() => {
@@ -529,14 +553,7 @@ export const AdventureGamePage: React.FC = () => {
             <span className="hidden sm:inline">{isPaused ? 'RESUME' : 'PAUSE'}</span>
           </button>
 
-          <button
-            type="button"
-            onClick={handleToggleSound}
-            aria-label={muted ? 'Enable sound effects' : 'Mute sound effects'}
-            className="p-2 rounded-full border border-[#d8c8b4] hover:border-[#8b3a2b] bg-[#fdfbf7] text-[#6d5b52] hover:text-[#8b3a2b] transition-colors shadow-sm"
-          >
-            {muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4 text-[#8b3a2b]" />}
-          </button>
+          <AudioSettingsControl currentSceneId={currentMusicScene} />
         </div>
       </header>
 
@@ -1047,7 +1064,7 @@ export const AdventureGamePage: React.FC = () => {
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-mono font-bold text-[#8b3a2b]">
               <span className="flex items-center space-x-1.5">
                 <Heart className="w-4 h-4 fill-[#c25e5e] text-[#c25e5e]" />
-                <span>OUR FIRST DATE // SUNSET MEADOW</span>
+                <span>OUR FIRST DATE // SEASIDE TERRACE DINNER</span>
               </span>
               <div className="flex space-x-1.5">
                 {(['walking', 'sitting', 'photo'] as DateStage[]).map((stage) => (
@@ -1064,7 +1081,7 @@ export const AdventureGamePage: React.FC = () => {
                       : 'bg-[#f5ede2] text-[#6d5b52] hover:text-[#38261e]'
                       }`}
                   >
-                    {stage === 'walking' ? 'WALK' : stage === 'sitting' ? 'PICNIC' : 'PHOTO'}
+                    {stage === 'walking' ? 'WALK' : stage === 'sitting' ? 'DINNER' : 'PHOTO'}
                   </button>
                 ))}
               </div>
@@ -1092,7 +1109,7 @@ export const AdventureGamePage: React.FC = () => {
                 >
                   {dateStage === 'walking' ? (
                     <>
-                      <span>SIT TOGETHER ON BLANKET</span>
+                      <span>SIT FOR DINNER</span>
                       <ArrowRight className="w-4 h-4" />
                     </>
                   ) : (
@@ -1179,6 +1196,8 @@ export const AdventureGamePage: React.FC = () => {
               </div>
             </div>
 
+            <AudioSettingsControl currentSceneId={currentMusicScene} compact />
+
             <div className="space-y-2.5">
               <button
                 type="button"
@@ -1186,14 +1205,6 @@ export const AdventureGamePage: React.FC = () => {
                 className="w-full py-3 rounded-full bg-[#8b3a2b] hover:bg-[#722f22] text-[#faf6f0] font-mono text-xs font-bold uppercase tracking-wider"
               >
                 RESUME ADVENTURE
-              </button>
-
-              <button
-                type="button"
-                onClick={handleToggleSound}
-                className="w-full py-2.5 rounded-full bg-[#fdfbf7] border border-[#d8c8b4] text-[#38261e] font-mono text-xs font-bold"
-              >
-                SOUND: {muted ? 'MUTED (CLICK TO UNMUTE)' : 'ACTIVE (CLICK TO MUTE)'}
               </button>
 
               <button

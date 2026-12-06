@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { useFrame, useThree } from '@react-three/fiber';
 import { Sparkles as DreiSparkles } from '@react-three/drei';
 import { Character } from './Character';
+import { SunsetSeasideBackdrop } from './SunsetSeasideBackdrop';
 
 export type DateStage = 'walking' | 'sitting' | 'photo';
 
@@ -10,9 +11,55 @@ interface DateSceneProps {
   dateStage: DateStage;
 }
 
+const DiningChair: React.FC<{
+  position: [number, number, number];
+  rotationY: number;
+}> = ({ position, rotationY }) => (
+  <group position={position} rotation={[0, rotationY, 0]}>
+    {/* Four Tapered Dark-Wood Legs */}
+    {[
+      [-0.22, 0.17, -0.22],
+      [0.22, 0.17, -0.22],
+      [-0.22, 0.17, 0.22],
+      [0.22, 0.17, 0.22],
+    ].map(([lx, ly, lz], i) => (
+      <mesh key={i} position={[lx, ly, lz]} castShadow>
+        <cylinderGeometry args={[0.032, 0.025, 0.34, 8]} />
+        <meshStandardMaterial color="#4c3228" roughness={0.75} />
+      </mesh>
+    ))}
+    {/* Sculpted Wooden Seat Frame & Upholstered Cream Cushion */}
+    <mesh position={[0, 0.34, 0]} castShadow receiveShadow>
+      <boxGeometry args={[0.56, 0.055, 0.54]} />
+      <meshStandardMaterial color="#593a2e" roughness={0.72} />
+    </mesh>
+    <mesh position={[0, 0.38, 0]} castShadow receiveShadow>
+      <boxGeometry args={[0.5, 0.055, 0.48]} />
+      <meshStandardMaterial color="#f5ebe0" roughness={0.85} />
+    </mesh>
+    {/* Tall Romantic Slatted Backrest */}
+    {[-0.22, 0.22].map((bx, i) => (
+      <mesh key={i} position={[bx, 0.72, -0.25]} castShadow>
+        <boxGeometry args={[0.055, 0.74, 0.055]} />
+        <meshStandardMaterial color="#4c3228" roughness={0.75} />
+      </mesh>
+    ))}
+    <mesh position={[0, 1.05, -0.25]} castShadow>
+      <boxGeometry args={[0.52, 0.09, 0.06]} />
+      <meshStandardMaterial color="#593a2e" roughness={0.72} />
+    </mesh>
+    <mesh position={[0, 0.75, -0.25]} castShadow>
+      <boxGeometry args={[0.42, 0.38, 0.04]} />
+      <meshStandardMaterial color="#f2e6da" roughness={0.86} />
+    </mesh>
+  </group>
+);
+
 export const DateScene: React.FC<DateSceneProps> = ({ dateStage }) => {
   const { camera } = useThree();
   const walkPairRef = useRef<THREE.Group>(null);
+  const candleLightRef = useRef<THREE.PointLight>(null);
+  const flameRefs = useRef<(THREE.Mesh | null)[]>([]);
   const camTarget = useRef(new THREE.Vector3());
   const lookTarget = useRef(new THREE.Vector3());
 
@@ -20,180 +67,276 @@ export const DateScene: React.FC<DateSceneProps> = ({ dateStage }) => {
     const delta = Math.min(rawDelta, 0.05);
     const t = state.clock.elapsedTime;
 
-    if (dateStage === 'walking') {
-      // Both strolling happily along the wildflower hill path toward the picnic blanket
-      if (walkPairRef.current) {
-        const progress = Math.min(1, (t % 12) / 12);
-        walkPairRef.current.position.z = THREE.MathUtils.lerp(4.2, 0.9, progress);
+    // Gentle candle flicker contrasting warm tabletop light against dusk sky
+    if (candleLightRef.current) {
+      candleLightRef.current.intensity = 2.45 + Math.sin(t * 7.2) * 0.14 + Math.cos(t * 11.4) * 0.08;
+    }
+    flameRefs.current.forEach((flame, idx) => {
+      if (flame) {
+        flame.scale.y = 1 + Math.sin(t * 9.5 + idx * 1.9) * 0.14;
       }
-      camTarget.current.set(3.2, 2.0, 4.6);
-      lookTarget.current.set(0, 1.1, 1.4);
+    });
+
+    if (dateStage === 'walking') {
+      // Strolling side-by-side up the stone terrace promenade toward the candlelit table
+      if (walkPairRef.current) {
+        const progress = Math.min(1, (t % 11) / 11);
+        walkPairRef.current.position.z = THREE.MathUtils.lerp(4.0, 0.75, progress);
+      }
+      camTarget.current.set(0.75, 1.82, 5.75);
+      lookTarget.current.set(0, 1.05, -0.7);
     } else if (dateStage === 'sitting') {
-      camTarget.current.set(2.5, 1.45, 2.5);
-      lookTarget.current.set(0, 0.78, -0.3);
+      // Intimate centered shot looking across the candlelit dinner table toward the ocean sunset
+      camTarget.current.set(0.0, 1.64, 1.35);
+      lookTarget.current.set(0, 0.96, -2.15);
     } else {
-      // Photo pose camera front-3/4 angle
-      camTarget.current.set(1.1, 1.4, 2.65);
-      lookTarget.current.set(0, 0.85, -0.2);
+      // Dinner photograph portrait angle framing both faces, candlelight, bouquet & ocean sun
+      camTarget.current.set(0.28, 1.48, 1.05);
+      lookTarget.current.set(0, 1.0, -1.95);
     }
 
-    camera.position.lerp(camTarget.current, Math.min(1, delta * 3.5));
+    camera.position.lerp(camTarget.current, Math.min(1, delta * 3.4));
     camera.lookAt(lookTarget.current);
   });
 
+  // Table center positioned on the seaside stone terrace facing the sunset bay
+  const tablePos: [number, number, number] = [0, 0.03, -2.15];
+
   return (
-    <group name="sunsetPicnicDateScene">
-      {/* Warm Romantic Golden-Rose Sky */}
-      <color attach="background" args={['#f5af8a']} />
-      <fog attach="fog" args={['#f5b592', 16, 58]} />
+    <group name="seasideDinnerDateScene">
+      {/* Shared Romantic Pink-Purple Seaside Sunset Environment */}
+      <SunsetSeasideBackdrop warmDinnerMode={true} />
 
-      <ambientLight intensity={0.85} color="#fff0dc" />
-      <hemisphereLight color="#ffd7b0" groundColor="#786048" intensity={0.8} />
-      <directionalLight
-        position={[0, 8, -20]}
-        intensity={1.75}
-        color="#ffbe73"
-        castShadow
-        shadow-mapSize={[2048, 2048]}
-      />
-      <pointLight position={[-1.4, 1.2, 0.4]} intensity={2.0} distance={6} color="#ffd080" />
-      <pointLight position={[1.4, 1.2, 0.4]} intensity={2.0} distance={6} color="#ffd080" />
-
-      {/* Sunset Orb & Shimmering Ocean Horizon */}
-      <mesh position={[0, 4.5, -36]}>
-        <sphereGeometry args={[5.8, 24, 24]} />
-        <meshBasicMaterial color="#ffe599" />
-      </mesh>
-      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -4.0, -24]}>
-        <planeGeometry args={[120, 60]} />
-        <meshStandardMaterial color="#e08f79" roughness={0.3} metalness={0.25} />
-      </mesh>
-
-      {/* Hilltop Meadow Grass */}
-      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0, 0]} receiveShadow>
-        <planeGeometry args={[50, 50]} />
-        <meshStandardMaterial color="#7da162" roughness={0.92} />
-      </mesh>
-
-      {/* Checkered Rose-and-Cream Picnic Blanket */}
-      <group position={[0, 0.02, -0.2]}>
-        <mesh rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
-          <planeGeometry args={[3.8, 3.0]} />
-          <meshStandardMaterial color="#faf6f0" roughness={0.9} />
-        </mesh>
-        {/* Red/Rose Plaid Stripes */}
-        {[-1.2, -0.4, 0.4, 1.2].map((bx, i) => (
-          <mesh key={`v-${i}`} rotation={[-Math.PI / 2, 0, 0]} position={[bx, 0.004, 0]}>
-            <planeGeometry args={[0.38, 3.0]} />
-            <meshStandardMaterial color="#d98a8c" roughness={0.9} />
+      {/* Warm Overhead Terrace Fairy String Posts framing the Dinner Table */}
+      <group position={[0, 0.03, -3.55]}>
+        {[-2.45, 2.45].map((px, i) => (
+          <mesh key={i} position={[px, 1.5, 0]} castShadow>
+            <cylinderGeometry args={[0.055, 0.075, 3.0, 8]} />
+            <meshStandardMaterial color="#3c3035" roughness={0.6} metalness={0.25} />
           </mesh>
         ))}
-        {[-0.9, 0, 0.9].map((bz, i) => (
-          <mesh key={`h-${i}`} rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.005, bz]}>
-            <planeGeometry args={[3.8, 0.34]} />
-            <meshStandardMaterial color="#c96b70" roughness={0.9} opacity={0.45} transparent />
+        {/* Catenary draped fairy bulbs */}
+        {Array.from({ length: 11 }).map((_, idx) => {
+          const norm = idx / 10 - 0.5; // -0.5..+0.5
+          const x = norm * 4.7;
+          const sag = 2.65 + (norm * norm) * 1.15;
+          return (
+            <mesh key={idx} position={[x, sag, 0]}>
+              <sphereGeometry args={[0.058, 8, 8]} />
+              <meshStandardMaterial
+                color="#fff3c4"
+                emissive="#ffca6d"
+                emissiveIntensity={2.2}
+              />
+            </mesh>
+          );
+        })}
+      </group>
+
+      {/* Subtle Decorative Terrace Urns beside Dinner Area */}
+      {[-2.85, 2.85].map((ux, idx) => (
+        <group key={idx} position={[ux, 0.03, -2.1]}>
+          <mesh position={[0, 0.24, 0]} castShadow receiveShadow>
+            <cylinderGeometry args={[0.24, 0.18, 0.46, 10]} />
+            <meshStandardMaterial color="#ded0c6" roughness={0.85} />
           </mesh>
-        ))}
-      </group>
-
-      {/* Woven Picnic Basket, Bouquet Vase, Teacups & Fairy Lanterns */}
-      <group position={[-1.25, 0, -0.75]} rotation={[0, 0.3, 0]}>
-        <mesh position={[0, 0.22, 0]} castShadow>
-          <boxGeometry args={[0.62, 0.4, 0.46]} />
-          <meshStandardMaterial color="#a67746" roughness={0.85} />
-        </mesh>
-        <mesh position={[0, 0.43, 0]} castShadow>
-          <boxGeometry args={[0.66, 0.06, 0.5]} />
-          <meshStandardMaterial color="#8c5f32" roughness={0.85} />
-        </mesh>
-      </group>
-
-      {/* Bouquet resting in Ceramic Vase on Picnic Blanket */}
-      <group position={[1.1, 0.02, -0.55]}>
-        <mesh position={[0, 0.16, 0]} castShadow>
-          <cylinderGeometry args={[0.12, 0.15, 0.32, 10]} />
-          <meshStandardMaterial color="#fdfbf7" roughness={0.45} />
-        </mesh>
-        <mesh position={[0, 0.36, 0]} castShadow>
-          <dodecahedronGeometry args={[0.2, 0]} />
-          <meshStandardMaterial color="#e06d7d" roughness={0.65} />
-        </mesh>
-        <mesh position={[0.12, 0.34, 0.08]} castShadow>
-          <dodecahedronGeometry args={[0.12, 0]} />
-          <meshStandardMaterial color="#ffd166" roughness={0.65} />
-        </mesh>
-      </group>
-
-      {/* Two Glowing Fairy Lanterns */}
-      {[-1.7, 1.7].map((lx, idx) => (
-        <group key={idx} position={[lx, 0.02, 0.9]}>
-          <mesh position={[0, 0.18, 0]} castShadow>
-            <cylinderGeometry args={[0.12, 0.14, 0.34, 8]} />
-            <meshStandardMaterial color="#38261e" roughness={0.6} />
+          <mesh position={[0, 0.55, 0]} castShadow>
+            <dodecahedronGeometry args={[0.28, 0]} />
+            <meshStandardMaterial color="#4b6c50" roughness={0.88} />
           </mesh>
-          <mesh position={[0, 0.18, 0]}>
-            <sphereGeometry args={[0.09, 8, 8]} />
-            <meshStandardMaterial color="#fff3b0" emissive="#ffcc66" emissiveIntensity={1.6} />
+          <mesh position={[0.06, 0.72, 0.08]}>
+            <dodecahedronGeometry args={[0.11, 0]} />
+            <meshStandardMaterial color={idx === 0 ? '#eb7f9b' : '#f5b898'} roughness={0.62} />
           </mesh>
         </group>
       ))}
-
-      {/* Wildflowers & Trees in Background */}
-      {[
-        [-4.2, -3.5],
-        [-5.5, 1.5],
-        [4.8, -3.2],
-        [5.2, 2.2],
-      ].map(([tx, tz], i) => (
-        <group key={i} position={[tx, 0, tz]}>
-          <mesh position={[0, 0.8, 0]} castShadow>
-            <cylinderGeometry args={[0.2, 0.28, 1.6, 7]} />
-            <meshStandardMaterial color="#593a28" />
-          </mesh>
-          <mesh position={[0, 2.2, 0]} castShadow>
-            <coneGeometry args={[1.5, 2.3, 7]} />
-            <meshStandardMaterial color="#597d4d" />
-          </mesh>
-        </group>
-      ))}
-
-      <DreiSparkles count={70} scale={[10, 4, 10]} size={3.2} speed={0.4} color="#ffe08a" />
 
       {/* =========================================================
-          BOTH CHARACTERS TOGETHER ON THEIR FIRST DATE
+          INTIMATE CANDLELIT DINNER TABLE FOR TWO
+      ========================================================= */}
+      <group position={tablePos} name="romanticDinnerTable">
+        {/* Pedestal Foot & Turned Column */}
+        <mesh position={[0, 0.04, 0]} castShadow receiveShadow>
+          <cylinderGeometry args={[0.38, 0.45, 0.08, 16]} />
+          <meshStandardMaterial color="#4a3126" roughness={0.72} />
+        </mesh>
+        <mesh position={[0, 0.39, 0]} castShadow>
+          <cylinderGeometry args={[0.095, 0.125, 0.66, 12]} />
+          <meshStandardMaterial color="#583a2d" roughness={0.72} />
+        </mesh>
+
+        {/* Rich Wooden Table Top */}
+        <mesh position={[0, 0.75, 0]} castShadow receiveShadow>
+          <cylinderGeometry args={[0.88, 0.88, 0.055, 24]} />
+          <meshStandardMaterial color="#5e3e2f" roughness={0.65} />
+        </mesh>
+
+        {/* Crisp Ivory Tablecloth Drape */}
+        <mesh position={[0, 0.71, 0]} castShadow receiveShadow>
+          <cylinderGeometry args={[0.895, 0.94, 0.17, 24]} />
+          <meshStandardMaterial color="#fbf5eb" roughness={0.88} />
+        </mesh>
+        {/* Blush Gold Table Runner Ribbon */}
+        <mesh position={[0, 0.798, 0]} receiveShadow>
+          <boxGeometry args={[1.68, 0.008, 0.32]} />
+          <meshStandardMaterial color="#ecc5cc" roughness={0.85} />
+        </mesh>
+
+        {/* Two Place Settings (Left & Right angled facing chairs) */}
+        {[-0.5, 0.5].map((px, idx) => (
+          <group key={idx} position={[px, 0.805, 0.14]} rotation={[0, idx === 0 ? -0.35 : 0.35, 0]}>
+            {/* Gold Charger & Ivory Porcelain Dinner Plate */}
+            <mesh castShadow receiveShadow>
+              <cylinderGeometry args={[0.175, 0.175, 0.014, 18]} />
+              <meshStandardMaterial color="#d4af37" roughness={0.35} metalness={0.45} />
+            </mesh>
+            <mesh position={[0, 0.01, 0]} castShadow>
+              <cylinderGeometry args={[0.148, 0.135, 0.014, 18]} />
+              <meshStandardMaterial color="#fffdf9" roughness={0.35} />
+            </mesh>
+            {/* Folded Rose Napkin resting beside Plate */}
+            <mesh position={[-0.21, 0.012, 0.02]}>
+              <boxGeometry args={[0.07, 0.016, 0.16]} />
+              <meshStandardMaterial color="#e58fa2" roughness={0.86} />
+            </mesh>
+            {/* Silver Fork & Knife */}
+            <mesh position={[-0.21, 0.024, 0.02]}>
+              <boxGeometry args={[0.014, 0.006, 0.15]} />
+              <meshStandardMaterial color="#dadde4" metalness={0.75} roughness={0.22} />
+            </mesh>
+            <mesh position={[0.21, 0.01, 0.02]}>
+              <boxGeometry args={[0.016, 0.006, 0.16]} />
+              <meshStandardMaterial color="#dadde4" metalness={0.75} roughness={0.22} />
+            </mesh>
+            {/* Crystal Wine Glass with Rosé Glow */}
+            <group position={[0.15, 0, -0.14]}>
+              <mesh position={[0, 0.006, 0]}>
+                <cylinderGeometry args={[0.038, 0.04, 0.01, 10]} />
+                <meshStandardMaterial color="#eef6fc" transparent opacity={0.75} roughness={0.1} />
+              </mesh>
+              <mesh position={[0, 0.055, 0]}>
+                <cylinderGeometry args={[0.008, 0.008, 0.09, 8]} />
+                <meshStandardMaterial color="#eef6fc" transparent opacity={0.75} roughness={0.1} />
+              </mesh>
+              <mesh position={[0, 0.125, 0]}>
+                <cylinderGeometry args={[0.048, 0.026, 0.09, 12]} />
+                <meshStandardMaterial color="#ffffff" transparent opacity={0.42} roughness={0.08} />
+              </mesh>
+              <mesh position={[0, 0.112, 0]}>
+                <cylinderGeometry args={[0.036, 0.022, 0.045, 10]} />
+                <meshStandardMaterial color="#e7869a" roughness={0.2} />
+              </mesh>
+            </group>
+          </group>
+        ))}
+
+        {/* Small Delicate Low Floral Centerpiece (keeps faces completely unobstructed!) */}
+        <group position={[0, 0.805, -0.16]}>
+          <mesh position={[0, 0.045, 0]} castShadow>
+            <cylinderGeometry args={[0.095, 0.075, 0.09, 12]} />
+            <meshStandardMaterial color="#fff9f2" roughness={0.45} />
+          </mesh>
+          <mesh position={[0, 0.105, 0]}>
+            <dodecahedronGeometry args={[0.11, 0]} />
+            <meshStandardMaterial color="#507352" roughness={0.85} />
+          </mesh>
+          {[
+            { p: [-0.04, 0.145, 0.03] as const, c: '#ea7594' },
+            { p: [0.045, 0.14, 0.02] as const, c: '#fbd1c6' },
+            { p: [0.0, 0.16, -0.02] as const, c: '#f293ab' },
+          ].map((fl, fIdx) => (
+            <mesh key={fIdx} position={fl.p}>
+              <dodecahedronGeometry args={[0.048, 0]} />
+              <meshStandardMaterial color={fl.c} roughness={0.55} />
+            </mesh>
+          ))}
+        </group>
+
+        {/* Three Warm Glowing Dinner Candles Casting Candlelight */}
+        {[
+          { x: -0.12, z: 0.05, h: 0.14 },
+          { x: 0.0, z: 0.11, h: 0.18 },
+          { x: 0.12, z: 0.05, h: 0.12 },
+        ].map((c, idx) => (
+          <group key={idx} position={[c.x, 0.805, c.z]}>
+            <mesh position={[0, 0.012, 0]}>
+              <cylinderGeometry args={[0.036, 0.042, 0.024, 10]} />
+              <meshStandardMaterial color="#d4af37" roughness={0.35} metalness={0.55} />
+            </mesh>
+            <mesh position={[0, 0.024 + c.h / 2, 0]} castShadow>
+              <cylinderGeometry args={[0.026, 0.028, c.h, 10]} />
+              <meshStandardMaterial color="#fff4df" roughness={0.6} />
+            </mesh>
+            <mesh
+              ref={(el) => {
+                flameRefs.current[idx] = el;
+              }}
+              position={[0, 0.045 + c.h, 0]}
+            >
+              <coneGeometry args={[0.018, 0.048, 8]} />
+              <meshStandardMaterial
+                color="#fff3b0"
+                emissive="#ffaa3b"
+                emissiveIntensity={2.8}
+              />
+            </mesh>
+          </group>
+        ))}
+
+        {/* Dynamic Candlelight Glow over Table & Faces */}
+        <pointLight
+          ref={candleLightRef}
+          position={[0, 1.18, 0.12]}
+          intensity={2.45}
+          distance={7.5}
+          color="#ffbe6d"
+        />
+      </group>
+
+      {/* Two Terrace Dining Chairs Positioned Naturally with Clean Table Clearance */}
+      <DiningChair position={[-1.12, 0.03, -1.62]} rotationY={1.04} />
+      <DiningChair position={[1.12, 0.03, -1.62]} rotationY={-1.04} />
+
+      {/* Gentle Ambient Fireflies / Dusk Sparkles */}
+      <DreiSparkles count={40} scale={[11, 4, 10]} size={2.4} speed={0.32} color="#ffd89c" />
+
+      {/* =========================================================
+          CHARACTERS ON THEIR ROMANTIC SEASIDE DINNER DATE
       ========================================================= */}
       {dateStage === 'walking' ? (
-        <group ref={walkPairRef} position={[0, 0, 3.2]}>
+        <group ref={walkPairRef} position={[0, 0.03, 3.2]}>
           <group position={[-0.48, 0, 0]} rotation={[0, Math.PI, 0]}>
             <Character
               modelPath="/models/characters/player_investigator.glb"
-              tintVariant="colleague"
+              characterVariation="boy_formal_suit"
               animationState="walk"
             />
           </group>
           <group position={[0.48, 0, 0]} rotation={[0, Math.PI, 0]}>
             <Character
               modelPath="/models/characters/player_investigator.glb"
+              characterVariation="girl_prom_dress"
               animationState="walk"
               heldProp="bouquet"
             />
           </group>
         </group>
       ) : (
-        <group position={[0, 0.04, -0.15]}>
-          {/* Colleague sitting on Left */}
-          <group position={[-0.64, 0, 0]} rotation={[0, 0.2, 0]}>
+        <group name="seatedDinnerCouple">
+          {/* Boyfriend Seated Naturally in Left Terrace Chair */}
+          <group position={[-1.09, 0.07, -1.58]} rotation={[0, 1.04, 0]}>
             <Character
               modelPath="/models/characters/player_investigator.glb"
-              tintVariant="colleague"
+              characterVariation="boy_formal_suit"
               animationState="sit"
               heldProp={dateStage === 'photo' ? 'camera' : 'none'}
             />
           </group>
-          {/* Investigator sitting beside him on Right */}
-          <group position={[0.64, 0, 0]} rotation={[0, -0.2, 0]}>
+          {/* Girl Seated Naturally in Right Terrace Chair Wearing Pink Prom Dress */}
+          <group position={[1.09, 0.07, -1.58]} rotation={[0, -1.04, 0]}>
             <Character
               modelPath="/models/characters/player_investigator.glb"
+              characterVariation="girl_prom_dress"
               animationState="sit"
               heldProp={dateStage === 'photo' ? 'bouquet' : 'none'}
             />

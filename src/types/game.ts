@@ -126,6 +126,13 @@ export interface NearbyTarget {
   witness?: WitnessData;
 }
 
+export type CharacterVariationId =
+  | 'default'
+  | 'girl_investigator'
+  | 'girl_prom_dress'
+  | 'boy_investigator'
+  | 'boy_formal_suit';
+
 export interface CharacterProps {
   modelPath: string;
   position?: [number, number, number];
@@ -134,6 +141,7 @@ export interface CharacterProps {
   animationState?: AnimationState;
   heldProp?: HeldPropType;
   tintVariant?: 'default' | 'colleague';
+  characterVariation?: CharacterVariationId;
   name?: string;
   role?: string;
   isPlayer?: boolean;
