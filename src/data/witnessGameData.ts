@@ -16,25 +16,6 @@ export const HALLWAY_BOUNDS: RoomBounds = {
 
 export const HALLWAY_DOOR_TARGET: [number, number, number] = [0, 0, -11.4];
 
-export const HALLWAY_DIALOGUE: { speaker: string; line: string }[] = [
-  {
-    speaker: 'Mystery Man',
-    line: "Alright, so here's the situation. We've got a missing-person case, and honestly, there are a few things that don't add up.",
-  },
-  {
-    speaker: 'Mystery Man',
-    line: "She was last connected to a series of people, places and memories. We've managed to identify six people who might help us piece it all together.",
-  },
-  {
-    speaker: 'Mystery Man',
-    line: "Some of them know small details, some have old photos, and some might be hiding things they don't even realize are important.",
-  },
-  {
-    speaker: 'Mystery Man',
-    line: "All six witnesses are already waiting inside the investigation room right ahead. Keep up, Detective—let's see what she meant to everyone.",
-  },
-];
-
 export const INVESTIGATION_ROOM_BOUNDS: RoomBounds = {
   minX: -9.3,
   maxX: 9.3,

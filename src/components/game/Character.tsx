@@ -91,6 +91,7 @@ export const Character: React.FC<CharacterProps> = ({
   name: _name,
   isPlayer: _isPlayer = false,
   isHighlighted = false,
+  headLookOffsetRef,
   onClick,
   onPointerOver,
   onPointerOut,
@@ -257,7 +258,8 @@ export const Character: React.FC<CharacterProps> = ({
       torso.rotation.y = THREE.MathUtils.lerp(torso.rotation.y, 0, dtLerp);
       torso.rotation.z = THREE.MathUtils.lerp(torso.rotation.z, 0, dtLerp);
 
-      head.rotation.y = THREE.MathUtils.lerp(head.rotation.y, Math.sin(t * 0.8) * 0.08, dtLerp);
+      const headLook = headLookOffsetRef?.current ?? 0;
+      head.rotation.y = THREE.MathUtils.lerp(head.rotation.y, headLook + Math.sin(t * 0.8) * 0.06, dtLerp);
       head.rotation.x = THREE.MathUtils.lerp(head.rotation.x, Math.sin(t * 1.4) * 0.04, dtLerp);
       head.rotation.z = THREE.MathUtils.lerp(head.rotation.z, Math.sin(t * 1.1) * 0.02, dtLerp);
 
@@ -294,8 +296,9 @@ export const Character: React.FC<CharacterProps> = ({
       torso.rotation.x = THREE.MathUtils.lerp(torso.rotation.x, 0.06, dtLerp);
       torso.rotation.y = THREE.MathUtils.lerp(torso.rotation.y, 0, dtLerp);
 
+      const headLook = headLookOffsetRef?.current ?? 0;
       head.rotation.x = THREE.MathUtils.lerp(head.rotation.x, -0.05, dtLerp);
-      head.rotation.y = THREE.MathUtils.lerp(head.rotation.y, cycle * 0.03, dtLerp);
+      head.rotation.y = THREE.MathUtils.lerp(head.rotation.y, headLook + cycle * 0.03, dtLerp);
       head.rotation.z = THREE.MathUtils.lerp(head.rotation.z, 0, dtLerp);
     } else if (animationState === 'run') {
       const cycle = Math.sin(t * 14.0);
@@ -315,8 +318,9 @@ export const Character: React.FC<CharacterProps> = ({
       torso.rotation.y = THREE.MathUtils.lerp(torso.rotation.y, 0, dtLerp);
       torso.rotation.z = THREE.MathUtils.lerp(torso.rotation.z, cycle * 0.05, dtLerp);
 
+      const headLook = headLookOffsetRef?.current ?? 0;
       head.rotation.x = THREE.MathUtils.lerp(head.rotation.x, -0.14, dtLerp);
-      head.rotation.y = THREE.MathUtils.lerp(head.rotation.y, 0, dtLerp);
+      head.rotation.y = THREE.MathUtils.lerp(head.rotation.y, headLook, dtLerp);
       head.rotation.z = THREE.MathUtils.lerp(head.rotation.z, 0, dtLerp);
     } else if (animationState === 'interact') {
       const gesture = Math.sin(t * 3.5);
@@ -341,8 +345,9 @@ export const Character: React.FC<CharacterProps> = ({
       const nod = Math.sin(t * 3.8) * 0.08 + Math.cos(t * 2.2) * 0.05;
       const turn = Math.sin(t * 1.8) * 0.14;
 
+      const headLook = headLookOffsetRef?.current ?? 0;
       head.rotation.x = THREE.MathUtils.lerp(head.rotation.x, nod, dtLerp);
-      head.rotation.y = THREE.MathUtils.lerp(head.rotation.y, turn, dtLerp);
+      head.rotation.y = THREE.MathUtils.lerp(head.rotation.y, headLook + turn * 0.6, dtLerp);
       head.rotation.z = THREE.MathUtils.lerp(head.rotation.z, Math.sin(t * 1.5) * 0.04, dtLerp);
 
       leftArm.rotation.x = THREE.MathUtils.lerp(leftArm.rotation.x, -0.35 + Math.sin(t * 3.2) * 0.18, dtLerp);

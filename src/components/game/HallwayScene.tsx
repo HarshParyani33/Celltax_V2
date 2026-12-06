@@ -52,8 +52,8 @@ export const HallwayScene: React.FC<HallwaySceneProps> = ({
 
   useFrame((_, rawDelta) => {
     const delta = Math.min(rawDelta, 0.05);
-    const targetOpen = doorOpen ? 1.05 : 0.08;
-    openAmtRef.current += (targetOpen - openAmtRef.current) * Math.min(1, delta * 3.5);
+    const targetOpen = doorOpen ? 1.28 : 0;
+    openAmtRef.current += (targetOpen - openAmtRef.current) * Math.min(1, delta * 3.8);
     if (leftDoorPivotRef.current) {
       leftDoorPivotRef.current.rotation.y = openAmtRef.current;
     }
@@ -386,19 +386,16 @@ export const HallwayScene: React.FC<HallwaySceneProps> = ({
         <Html position={[0, 3.32, 0.3]} center zIndexRange={[10, 0]}>
           <button
             type="button"
-            onClick={onSelectDoor}
-            className={`px-3.5 py-1.5 rounded-full font-mono text-[10px] font-bold tracking-wider whitespace-nowrap shadow-lg transition-all cursor-pointer flex items-center space-x-1.5 ${
+            onClick={() => {
+              if (showDoorPrompt) onSelectDoor();
+            }}
+            className={`px-3 py-1 rounded-full font-mono text-[10px] font-bold tracking-wider whitespace-nowrap shadow-md transition-all ${
               showDoorPrompt
-                ? 'bg-[#8b3a2b] text-[#faf6f0] border-2 border-[#d4af37] scale-110 animate-pulse'
-                : 'bg-[#38261e]/95 text-[#f5e1a4] border border-[#d4af37]'
+                ? 'bg-[#38261e]/95 text-[#f5e1a4] border border-[#d4af37] cursor-pointer hover:bg-[#8b3a2b]'
+                : 'bg-[#38261e]/90 text-[#f5e1a4] border border-[#d4af37]/70 cursor-default'
             }`}
           >
-            <span>ROOM 207 // INVESTIGATION STUDIO</span>
-            {showDoorPrompt && (
-              <span className="bg-[#d4af37] text-[#38261e] px-1.5 py-0.5 rounded text-[9px] font-black">
-                [E]
-              </span>
-            )}
+            ROOM 207 • INVESTIGATION STUDIO
           </button>
         </Html>
 

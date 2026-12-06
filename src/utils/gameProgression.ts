@@ -26,7 +26,7 @@ export const NOT_YET_RESPONSES: string[] = [
 
 export function createInitialGameState(): GameProgressionState {
   return {
-    chapter: 'intro',
+    chapter: 'hallway',
     interviewedWitnessIds: [],
     inspectedScrapbookPageIds: [],
     collectedClueIds: [],
@@ -201,7 +201,7 @@ export function loadGameState(): GameProgressionState {
     if (!parsed || typeof parsed !== 'object') return fallback;
 
     return {
-      chapter: parsed.chapter || 'intro',
+      chapter: parsed.chapter === 'intro' || !parsed.chapter ? 'hallway' : parsed.chapter,
       interviewedWitnessIds: Array.isArray(parsed.interviewedWitnessIds)
         ? parsed.interviewedWitnessIds
         : [],

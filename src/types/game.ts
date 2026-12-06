@@ -24,6 +24,16 @@ export type GameChapter =
   | 'proposal_declined_ending'
   | 'date_scene';
 
+export interface HallwayNarrationCue {
+  id: string;
+  speaker: string;
+  text: string;
+  audioAssetPath: string;
+  startTimeSec: number;
+  endTimeSec: number;
+  fallbackDurationSec: number;
+}
+
 export type InteractiveStationType = 'witness' | 'witness_desk' | 'scrapbook' | 'evidence_board' | 'colleague';
 
 export interface WitnessData {
@@ -149,6 +159,7 @@ export interface CharacterProps {
   role?: string;
   isPlayer?: boolean;
   isHighlighted?: boolean;
+  headLookOffsetRef?: { current: number };
   onClick?: () => void;
   onPointerOver?: () => void;
   onPointerOut?: () => void;

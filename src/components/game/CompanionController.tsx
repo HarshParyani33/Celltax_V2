@@ -28,6 +28,8 @@ interface CompanionControllerProps {
   isConversationActive?: boolean;
   isControlLocked?: boolean;
   puzzleSolved?: boolean;
+  hallwayStage?: 'establishing' | 'walk_and_talk' | 'door_opening';
+  isHallwaySpeaking?: boolean;
   hallwayDoorReady?: boolean;
   isHighlighted?: boolean;
   showLabel?: boolean;
@@ -48,6 +50,8 @@ export const CompanionController: React.FC<CompanionControllerProps> = ({
   isConversationActive = false,
   isControlLocked = false,
   puzzleSolved = false,
+  hallwayStage = 'walk_and_talk',
+  isHallwaySpeaking = false,
   hallwayDoorReady = false,
   isHighlighted = false,
   showLabel = true,
@@ -57,6 +61,9 @@ export const CompanionController: React.FC<CompanionControllerProps> = ({
   const posRef = useRef(new THREE.Vector3(...initialPosition));
   const rotYRef = useRef(initialRotationY);
   const prevPlayerPosRef = useRef(new THREE.Vector3(...initialPosition));
+  const smoothedPlayerSpeedRef = useRef(0);
+  const headLookOffsetRef = useRef(0);
+  const glanceClockRef = useRef(0);
   const [animState, setAnimState] = useState<AnimationState>('idle');
   const lastAnimRef = useRef<AnimationState>('idle');
   const isWalkingRef = useRef(false);
@@ -94,8 +101,14 @@ export const CompanionController: React.FC<CompanionControllerProps> = ({
       pz - prevPlayerPosRef.current.z
     );
     const playerSpeed = delta > 0.0001 ? playerMoveDist / delta : 0;
-    const isPlayerMoving = playerSpeed > 0.35;
+    smoothedPlayerSpeedRef.current = THREE.MathUtils.lerp(
+      smoothedPlayerSpeedRef.current,
+      playerSpeed,
+      Math.min(1, delta * 9)
+    );
+    const isPlayerMoving = playerSpeed > 0.28;
     prevPlayerPosRef.current.set(px, 0, pz);
+    glanceClockRef.current += delta;
 
     const cx = posRef.current.x;
     const cz = posRef.current.z;
@@ -111,16 +124,22 @@ export const CompanionController: React.FC<CompanionControllerProps> = ({
     let contextTag = 'follow';
 
     if (mode === 'hallway') {
-      if (hallwayDoorReady || pz <= -9.8) {
-        // Step beside the Investigation Studio double doors & face the Detective
-        targetX = 1.08;
+      if (hallwayStage === 'door_opening') {
+        // Step aside calmly beside the swinging door framing the studio entrance
+        targetX = 1.42;
         targetZ = -10.85;
+        focusLookTarget = [0, -13.0];
+        contextTag = 'hallway_door_open';
+      } else if (hallwayDoorReady || pz <= -9.4) {
+        // Slow down and wait neatly beside the Investigation Studio door
+        targetX = 1.18;
+        targetZ = -10.55;
         focusLookTarget = [px, pz];
         contextTag = 'hallway_door';
       } else {
-        // Walk naturally right beside / slightly ahead of the Detective down the corridor
-        targetX = Math.max(-1.45, Math.min(1.55, px + 0.92));
-        targetZ = Math.max(bounds.minZ + 1.1, pz - 0.42);
+        // Side-by-side hallway formation: never stride far ahead while player stands still
+        targetX = Math.max(-1.45, Math.min(1.58, px + 1.08));
+        targetZ = Math.max(bounds.minZ + 1.4, pz - 0.04);
         contextTag = 'hallway_walk';
       }
     } else if (pauseFollowForDialogue) {
@@ -184,14 +203,21 @@ export const CompanionController: React.FC<CompanionControllerProps> = ({
     const distToTarget = Math.hypot(toTargetX, toTargetZ);
 
     // Deadband hysteresis prevents jitter when player stands still
-    const startThreshold = mode === 'hallway' ? 0.22 : isPlayerMoving ? 0.35 : 0.72;
+    const startThreshold = mode === 'hallway' ? (hallwayStage === 'door_opening' ? 0.14 : 0.24) : isPlayerMoving ? 0.35 : 0.72;
     const stopThreshold = mode === 'hallway' ? 0.12 : 0.32;
+    const allowCompanionWalk =
+      mode === 'hallway'
+        ? hallwayStage === 'door_opening' || !isControlLocked || hallwayStage === 'establishing'
+        : !pauseFollowForDialogue && !isControlLocked;
 
-    if (!pauseFollowForDialogue && !isControlLocked) {
-      if (isWalkingRef.current) {
+    if (allowCompanionWalk && !pauseFollowForDialogue) {
+      if (mode === 'hallway' && hallwayStage === 'walk_and_talk' && !isPlayerMoving && !hallwayDoorReady && pz > -9.4 && distToTarget < 0.55) {
+        // Stop cleanly whenever she stops in the hallway
+        isWalkingRef.current = false;
+      } else if (isWalkingRef.current) {
         if (distToTarget <= stopThreshold && !isPlayerMoving) {
           stopHoldTimerRef.current += delta;
-          if (stopHoldTimerRef.current > 0.1) {
+          if (stopHoldTimerRef.current > 0.08) {
             isWalkingRef.current = false;
           }
         } else {
@@ -211,10 +237,19 @@ export const CompanionController: React.FC<CompanionControllerProps> = ({
       const dirX = toTargetX / distToTarget;
       const dirZ = toTargetZ / distToTarget;
 
-      // Catch up briskly if far behind; otherwise match calm walking pace
+      // Match her speed smoothly in hallway walk-and-talk; catch up cleanly if lagging behind
+      const matchedHallwaySpeed =
+        hallwayStage === 'door_opening'
+          ? 2.2
+          : distToTarget > 2.0
+          ? 5.8
+          : isPlayerMoving
+          ? Math.max(1.2, Math.min(6.9, smoothedPlayerSpeedRef.current * 0.96 + distToTarget * 1.4))
+          : Math.min(2.4, distToTarget * 2.4);
+
       const desiredSpeed =
         mode === 'hallway'
-          ? Math.max(2.6, Math.min(5.2, isPlayerMoving ? playerSpeed * 1.05 : distToTarget * 2.8))
+          ? matchedHallwaySpeed
           : distToTarget > 2.8 || playerSpeed > 5.2
           ? 5.6
           : 3.45;
@@ -303,6 +338,25 @@ export const CompanionController: React.FC<CompanionControllerProps> = ({
       rotYRef.current += diff * Math.min(1, delta * 7.5);
     }
 
+    // Natural head turns: glance toward her periodically while briefing in hallway, look forward while striding
+    let desiredHeadOffset = 0;
+    if (mode === 'hallway' && hallwayStage !== 'door_opening' && !hallwayDoorReady && pz > -9.4) {
+      const yawToPlayer = Math.atan2(px - posRef.current.x, pz - posRef.current.z);
+      let relYaw = yawToPlayer - rotYRef.current;
+      while (relYaw > Math.PI) relYaw -= Math.PI * 2;
+      while (relYaw < -Math.PI) relYaw += Math.PI * 2;
+      const clampedGlance = Math.max(-0.56, Math.min(0.56, relYaw));
+      const glanceWave = Math.sin(glanceClockRef.current * 1.25);
+      if (!movedThisFrame || (isHallwaySpeaking && glanceWave > 0.12)) {
+        desiredHeadOffset = clampedGlance * (movedThisFrame ? 0.85 : 0.45);
+      }
+    }
+    headLookOffsetRef.current = THREE.MathUtils.lerp(
+      headLookOffsetRef.current,
+      desiredHeadOffset,
+      Math.min(1, delta * 5.0)
+    );
+
     // Mutate Three.js group & shared ref directly
     companionPosRef.current.copy(posRef.current);
     if (groupRef.current) {
@@ -314,11 +368,11 @@ export const CompanionController: React.FC<CompanionControllerProps> = ({
     let desiredAnim: AnimationState = 'idle';
     if (pauseFollowForDialogue) {
       desiredAnim = 'talk';
-    } else if (mode === 'hallway' && hallwayDoorReady && !movedThisFrame) {
+    } else if (mode === 'hallway' && hallwayStage === 'door_opening' && !movedThisFrame) {
       desiredAnim = 'wave';
     } else if (movedThisFrame) {
       desiredAnim = distToTarget > 2.8 || playerSpeed > 5.2 ? 'run' : 'walk';
-    } else if (mode === 'hallway' && !isPlayerMoving) {
+    } else if (mode === 'hallway' && isHallwaySpeaking && !isPlayerMoving) {
       desiredAnim = 'talk';
     } else if (puzzleSolved) {
       desiredAnim = 'wave';
@@ -371,6 +425,7 @@ export const CompanionController: React.FC<CompanionControllerProps> = ({
         modelPath="/models/characters/player_investigator.glb"
         characterVariation="boy_investigator"
         animationState={animState}
+        headLookOffsetRef={headLookOffsetRef}
         isHighlighted={isHighlighted || isCompanionNear || puzzleSolved}
         onClick={onSelectCompanion}
         name="MysteryMan"

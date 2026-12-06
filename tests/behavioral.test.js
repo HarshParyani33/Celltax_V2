@@ -869,6 +869,24 @@ describe('Phase 1 Core Behavioral Logic Tests', () => {
       soundFx.setBgmVolume(origBgm);
       soundFx.setSfxVolume(origSfx);
     });
+
+    it('should resolve timed hallway subtitles automatically without spoilers', async () => {
+      const { HALLWAY_NARRATION_CUES, resolveActiveNarrationCue } = await import(
+        '../src/data/hallwayNarration.ts'
+      );
+
+      assert.strictEqual(HALLWAY_NARRATION_CUES.length, 5);
+      assert.strictEqual(resolveActiveNarrationCue(0.2), null);
+      assert.strictEqual(resolveActiveNarrationCue(1.5)?.id, 'hallway-01');
+      assert.strictEqual(resolveActiveNarrationCue(5.2)?.id, 'hallway-02');
+      assert.strictEqual(resolveActiveNarrationCue(10.0)?.id, 'hallway-03');
+      assert.strictEqual(resolveActiveNarrationCue(15.0)?.id, 'hallway-04');
+      assert.strictEqual(resolveActiveNarrationCue(20.5)?.id, 'hallway-05');
+      assert.strictEqual(resolveActiveNarrationCue(25.0), null);
+
+      const joined = HALLWAY_NARRATION_CUES.map((c) => c.text.toLowerCase()).join(' ');
+      assert.strictEqual(joined.includes('birthday'), false);
+    });
   });
 
 });

@@ -18,20 +18,33 @@ import {
 } from '../../data/witnessGameData';
 import { resolveMovementCollisions } from '../../utils/gameCollision';
 
-interface CameraOverride {
+export interface CameraOverride {
   position: [number, number, number];
   lookAt: [number, number, number];
 }
 
+export interface ScriptedPlayerMotion {
+  targetX: number;
+  targetZ: number;
+  speed: number;
+  anim: AnimationState;
+  rotY?: number;
+  bypassBounds?: boolean;
+}
+
 interface PlayerControllerProps {
+  spawnKey?: string;
   initialPosition?: [number, number, number];
   initialRotationY?: number;
   bounds?: RoomBounds;
+  cameraBounds?: RoomBounds;
   obstacles?: RoomObstacle[];
   enableRoomStations?: boolean;
   extraTargets?: NearbyTarget[];
   isControlLocked?: boolean;
   cameraOverride?: CameraOverride | null;
+  cinematicCameraRef?: React.MutableRefObject<CameraOverride | null>;
+  scriptedMoveRef?: React.MutableRefObject<ScriptedPlayerMotion | null>;
   forcedAnimState?: AnimationState | null;
   externalPosRef?: React.MutableRefObject<THREE.Vector3>;
   externalRotRef?: React.MutableRefObject<number>;
@@ -45,14 +58,18 @@ interface PlayerControllerProps {
 const PLAYER_COLLISION_RADIUS = 0.46;
 
 export const PlayerController: React.FC<PlayerControllerProps> = ({
+  spawnKey = 'default',
   initialPosition = [0, 0, 1.8],
   initialRotationY = Math.PI,
   bounds = INVESTIGATION_ROOM_BOUNDS,
+  cameraBounds,
   obstacles = INVESTIGATION_ROOM_OBSTACLES,
   enableRoomStations = true,
   extraTargets = [],
   isControlLocked = false,
   cameraOverride = null,
+  cinematicCameraRef,
+  scriptedMoveRef,
   forcedAnimState = null,
   externalPosRef,
   externalRotRef,
@@ -76,7 +93,8 @@ export const PlayerController: React.FC<PlayerControllerProps> = ({
 
   // Reusable vectors inside useFrame to eliminate allocations
   const camTargetVec = useRef(new THREE.Vector3());
-  const lookTargetVec = useRef(new THREE.Vector3());
+  const desiredLookVec = useRef(new THREE.Vector3(initialPosition[0], initialPosition[1] + 1.25, initialPosition[2]));
+  const lookTargetVec = useRef(new THREE.Vector3(initialPosition[0], initialPosition[1] + 1.25, initialPosition[2]));
 
   // Input state
   const keys = useRef<{ [key: string]: boolean }>({});
@@ -101,21 +119,23 @@ export const PlayerController: React.FC<PlayerControllerProps> = ({
       playerGroupRef.current.rotation.y = initialRotationY;
     }
 
+    const camLimits = cameraBounds ?? bounds;
     const theta = cameraAngleTheta.current;
     const phi = cameraAnglePhi.current;
     const dist = cameraDistance.current;
     const snapX = Math.max(
-      bounds.minX + 0.35,
-      Math.min(bounds.maxX - 0.35, initialPosition[0] - Math.sin(theta) * Math.cos(phi) * dist)
+      camLimits.minX + 0.35,
+      Math.min(camLimits.maxX - 0.35, initialPosition[0] - Math.sin(theta) * Math.cos(phi) * dist)
     );
     const snapY = initialPosition[1] + 1.35 + Math.sin(phi) * dist;
     const snapZ = Math.max(
-      bounds.minZ + 0.35,
-      Math.min(bounds.maxZ - 0.35, initialPosition[2] + Math.cos(theta) * Math.cos(phi) * dist)
+      camLimits.minZ + 0.35,
+      Math.min(camLimits.maxZ - 0.35, initialPosition[2] + Math.cos(theta) * Math.cos(phi) * dist)
     );
     camera.position.set(snapX, snapY, snapZ);
-    camera.lookAt(initialPosition[0], initialPosition[1] + 1.25, initialPosition[2]);
-  }, [initialPosition[0], initialPosition[1], initialPosition[2], initialRotationY, externalPosRef, externalRotRef, camera, bounds]);
+    lookTargetVec.current.set(initialPosition[0], initialPosition[1] + 1.25, initialPosition[2]);
+    camera.lookAt(lookTargetVec.current);
+  }, [spawnKey, initialPosition[0], initialPosition[1], initialPosition[2], initialRotationY, externalPosRef, externalRotRef, camera, bounds, cameraBounds]);
 
   // Nearest interactive object resolver
   const findNearestTarget = useCallback((): NearbyTarget | null => {
@@ -328,11 +348,14 @@ export const PlayerController: React.FC<PlayerControllerProps> = ({
       if (keys.current['KeyD'] || keys.current['ArrowRight']) moveRight += 1;
     }
 
+    const scripted = scriptedMoveRef?.current ?? null;
     const isRunning = Boolean(keys.current['ShiftLeft'] || keys.current['ShiftRight']);
-    const isMoving = !isControlLocked && (moveForward !== 0 || moveRight !== 0);
+    const isMoving = !scripted && !isControlLocked && (moveForward !== 0 || moveRight !== 0);
 
     let targetAnim: AnimationState = forcedAnimState ?? 'idle';
-    if (!forcedAnimState) {
+    if (scripted) {
+      targetAnim = scripted.anim;
+    } else if (!forcedAnimState) {
       if (isControlLocked) {
         targetAnim = 'interact';
       } else if (isMoving) {
@@ -347,7 +370,34 @@ export const PlayerController: React.FC<PlayerControllerProps> = ({
       setAnimState(targetAnim);
     }
 
-    if (isMoving) {
+    if (scripted) {
+      const dx = scripted.targetX - playerPos.current.x;
+      const dz = scripted.targetZ - playerPos.current.z;
+      const dist = Math.hypot(dx, dz);
+      if (dist > 0.02 && scripted.speed > 0) {
+        const step = Math.min(dist, scripted.speed * delta);
+        const nx = playerPos.current.x + (dx / dist) * step;
+        const nz = playerPos.current.z + (dz / dist) * step;
+        if (scripted.bypassBounds) {
+          playerPos.current.x = nx;
+          playerPos.current.z = nz;
+        } else {
+          const resolved = resolveMovementCollisions(nx, nz, PLAYER_COLLISION_RADIUS, bounds, obstacles);
+          playerPos.current.x = resolved.x;
+          playerPos.current.z = resolved.z;
+        }
+      }
+      const wantedRot =
+        typeof scripted.rotY === 'number'
+          ? scripted.rotY
+          : dist > 0.02
+          ? Math.atan2(dx, dz)
+          : playerRotY.current;
+      let rDiff = wantedRot - playerRotY.current;
+      while (rDiff > Math.PI) rDiff -= Math.PI * 2;
+      while (rDiff < -Math.PI) rDiff += Math.PI * 2;
+      playerRotY.current += rDiff * Math.min(1, delta * 10);
+    } else if (isMoving) {
       const speed = isRunning ? 6.8 : 3.9;
       const camTheta = cameraAngleTheta.current;
 
@@ -421,8 +471,8 @@ export const PlayerController: React.FC<PlayerControllerProps> = ({
 
     onPositionUpdate?.([playerPos.current.x, playerPos.current.y, playerPos.current.z]);
 
-    // Check nearby interactive station / witness
-    const nearby = isControlLocked ? null : findNearestTarget();
+    // Check nearby interactive station / witness (disabled during scripted motion or control lock)
+    const nearby = isControlLocked || scripted ? null : findNearestTarget();
     nearestRef.current = nearby;
     const nextKey = nearby ? nearby.id : null;
     if (nextKey !== lastReportedTargetKey.current) {
@@ -430,11 +480,13 @@ export const PlayerController: React.FC<PlayerControllerProps> = ({
       onNearTargetChange?.(nearby);
     }
 
-    // Smooth camera update: either locked to cameraOverride (inspection/dialogue) or orbits player
-    if (cameraOverride) {
-      camTargetVec.current.set(...cameraOverride.position);
-      lookTargetVec.current.set(...cameraOverride.lookAt);
-      camera.position.lerp(camTargetVec.current, Math.min(1, delta * 5.5));
+    // Smooth camera update: cinematicCameraRef / cameraOverride or smooth third-person orbit
+    const activeOverride = cinematicCameraRef?.current ?? cameraOverride;
+    if (activeOverride) {
+      camTargetVec.current.set(...activeOverride.position);
+      desiredLookVec.current.set(...activeOverride.lookAt);
+      camera.position.lerp(camTargetVec.current, Math.min(1, delta * 6.0));
+      lookTargetVec.current.lerp(desiredLookVec.current, Math.min(1, delta * 6.5));
       camera.lookAt(lookTargetVec.current);
     } else {
       const targetCamX =
@@ -446,13 +498,16 @@ export const PlayerController: React.FC<PlayerControllerProps> = ({
         playerPos.current.z +
         Math.cos(cameraAngleTheta.current) * Math.cos(cameraAnglePhi.current) * cameraDistance.current;
 
-      // Clamp camera inside enclosed room boundaries so it doesn't clip behind walls
-      const clampedCamX = Math.max(bounds.minX + 0.35, Math.min(bounds.maxX - 0.35, targetCamX));
-      const clampedCamZ = Math.max(bounds.minZ + 0.35, Math.min(bounds.maxZ - 0.35, targetCamZ));
+      // Clamp camera inside enclosed room/hallway camera limits so it doesn't clip behind walls
+      const camLimits = cameraBounds ?? bounds;
+      const clampedCamX = Math.max(camLimits.minX + 0.35, Math.min(camLimits.maxX - 0.35, targetCamX));
+      const clampedCamZ = Math.max(camLimits.minZ + 0.35, Math.min(camLimits.maxZ - 0.35, targetCamZ));
 
       camTargetVec.current.set(clampedCamX, targetCamY, clampedCamZ);
+      desiredLookVec.current.set(playerPos.current.x, playerPos.current.y + 1.25, playerPos.current.z);
       camera.position.lerp(camTargetVec.current, Math.min(1, delta * 8.0));
-      camera.lookAt(playerPos.current.x, playerPos.current.y + 1.25, playerPos.current.z);
+      lookTargetVec.current.lerp(desiredLookVec.current, Math.min(1, delta * 8.5));
+      camera.lookAt(lookTargetVec.current);
     }
   });
 

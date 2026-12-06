@@ -23,7 +23,9 @@ import { AudioSettingsControl } from '../components/game/AudioSettingsControl';
 import { InvestigationRoomEnvironment } from '../components/game/InvestigationRoomEnvironment';
 import { CompanionController } from '../components/game/CompanionController';
 import { HallwayScene, HALLWAY_OBSTACLES } from '../components/game/HallwayScene';
-import { PlayerController } from '../components/game/PlayerController';
+import { HallwayDirector, HallwayStage, RoomEntryDirector } from '../components/game/HallwayDirector';
+import { CinematicSubtitles } from '../components/game/CinematicSubtitles';
+import { PlayerController, CameraOverride, ScriptedPlayerMotion } from '../components/game/PlayerController';
 import { WitnessNPC } from '../components/game/WitnessNPC';
 import { WitnessDialogueModal } from '../components/game/WitnessDialogueModal';
 import { ScrapbookOverlay } from '../components/game/ScrapbookOverlay';
@@ -40,7 +42,6 @@ import {
   COLLEAGUE_POSITION,
   EVIDENCE_CONNECTION_RULES,
   HALLWAY_BOUNDS,
-  HALLWAY_DIALOGUE,
   HALLWAY_DOOR_TARGET,
   IDENTITY_REVEAL_DIALOGUE,
   INVESTIGATION_ROOM_BOUNDS,
@@ -51,8 +52,14 @@ import {
   STATION_COORDS,
   WITNESS_NPCS,
 } from '../data/witnessGameData';
+import {
+  HALLWAY_FINAL_CUE_START_SEC,
+  HALLWAY_NARRATION_CUES,
+  resolveActiveNarrationCue,
+} from '../data/hallwayNarration';
 import type {
   GameProgressionState,
+  HallwayNarrationCue,
   InteractiveStationType,
   NearbyTarget,
   WitnessData,
@@ -66,6 +73,7 @@ import {
 } from '../utils/gameProgression';
 import { soundFx } from '../utils/audio';
 import { bgmManager, resolveMusicScene } from '../utils/musicManager';
+import { hallwayVoicePlayer } from '../utils/hallwayVoicePlayer';
 
 type RoomOverlay = 'none' | 'witness' | 'witness_desk' | 'scrapbook' | 'evidence_board' | 'colleague';
 
@@ -101,14 +109,39 @@ export const AdventureGamePage: React.FC = () => {
   const [nearbyTarget, setNearbyTarget] = useState<NearbyTarget | null>(null);
   const [isPaused, setIsPaused] = useState(false);
 
-  // Live 60fps shared position refs for Player + Mystery Man companion (zero React re-renders per frame)
-  const playerPosRef = useRef(new THREE.Vector3(-0.45, 0, 6.4));
+  const hallwayCameraBounds = useMemo(
+    () => ({
+      minX: HALLWAY_BOUNDS.minX,
+      maxX: HALLWAY_BOUNDS.maxX,
+      minZ: HALLWAY_BOUNDS.minZ,
+      maxZ: 12.6,
+    }),
+    []
+  );
+
+  // Live 60fps shared position/camera/script refs (zero React re-renders per frame)
+  const playerPosRef = useRef(new THREE.Vector3(-0.5, 0, 5.4));
   const playerRotRef = useRef(Math.PI);
   const companionPosRef = useRef(new THREE.Vector3(...COLLEAGUE_POSITION));
+  const hallwayCamOverrideRef = useRef<CameraOverride | null>(null);
+  const hallwayScriptedMoveRef = useRef<ScriptedPlayerMotion | null>(null);
+  const roomScriptedMoveRef = useRef<ScriptedPlayerMotion | null>(null);
+
+  // Cinematic Opening Hallway & Door Transition State
+  const [hallwayStage, setHallwayStage] = useState<HallwayStage>('establishing');
+  const [hallwayRunId, setHallwayRunId] = useState(0);
+  const [hallwayNearDoor, setHallwayNearDoor] = useState(false);
+  const [doorReadyToOpen, setDoorReadyToOpen] = useState(false);
+  const [activeHallwayCue, setActiveHallwayCue] = useState<HallwayNarrationCue | null>(null);
+  const [thresholdVeilAlpha, setThresholdVeilAlpha] = useState(0);
+  const [roomEntryActive, setRoomEntryActive] = useState(false);
+
+  const narrationElapsedRef = useRef(0);
+  const doorWaitStartRef = useRef<number | null>(null);
+  const doorTriggeredRef = useRef(false);
+  const enteredViaDoorRef = useRef(false);
 
   // Sub-states for dialogue & cutscenes
-  const [hallwayDialogueStep, setHallwayDialogueStep] = useState(0);
-  const [hallwayNearDoor, setHallwayNearDoor] = useState(false);
   const [colleagueAlertStep, setColleagueAlertStep] = useState(0);
   const [carDialogueStep, setCarDialogueStep] = useState(0);
   const [revealDialogueStep, setRevealDialogueStep] = useState(0);
@@ -139,22 +172,69 @@ export const AdventureGamePage: React.FC = () => {
     gameState.chapter === 'hallway'
       ? 'briefing'
       : resolveMusicScene({
-          chapter: gameState.chapter,
-          activeOverlay,
-          showFinalLetter,
-          isPaused,
-        });
+        chapter: gameState.chapter,
+        activeOverlay,
+        showFinalLetter,
+        isPaused,
+      });
 
   useEffect(() => {
     bgmManager.setScene(currentMusicScene);
   }, [currentMusicScene]);
 
-  // Clean up background music cleanly on unmount
+  // Clean up background music & voice narration cleanly on unmount
   useEffect(() => {
+    hallwayVoicePlayer.loadManifest();
     return () => {
+      hallwayVoicePlayer.dispose();
       bgmManager.stopAll();
     };
   }, []);
+
+  // Frame-rate independent wall-clock timer for Mystery Man hallway narration & subtitles
+  useEffect(() => {
+    if (gameState.chapter !== 'hallway') {
+      hallwayVoicePlayer.stop();
+      setActiveHallwayCue(null);
+      return;
+    }
+
+    let lastTickMs = performance.now();
+    const intervalId = window.setInterval(() => {
+      const now = performance.now();
+      const dt = Math.min(0.25, Math.max(0, (now - lastTickMs) / 1000));
+      lastTickMs = now;
+
+      if (isPaused || hallwayStage === 'door_opening') {
+        hallwayVoicePlayer.syncCue(activeHallwayCue?.id ?? null, isPaused);
+        return;
+      }
+
+      narrationElapsedRef.current += dt;
+
+      // If player reached door early before final line starts, conclude gracefully onto Line 5
+      if (hallwayNearDoor && narrationElapsedRef.current < HALLWAY_FINAL_CUE_START_SEC) {
+        if (doorWaitStartRef.current === null) {
+          doorWaitStartRef.current = now;
+        } else if ((now - doorWaitStartRef.current) / 1000 >= 1.35) {
+          narrationElapsedRef.current = HALLWAY_FINAL_CUE_START_SEC;
+        }
+      } else {
+        doorWaitStartRef.current = null;
+      }
+
+      const elapsed = narrationElapsedRef.current;
+      const cue = resolveActiveNarrationCue(elapsed, HALLWAY_NARRATION_CUES);
+      setActiveHallwayCue((prev) => (prev?.id === cue?.id ? prev : cue));
+      hallwayVoicePlayer.syncCue(cue?.id ?? null, false);
+
+      if (hallwayNearDoor && elapsed >= HALLWAY_FINAL_CUE_START_SEC) {
+        setDoorReadyToOpen(true);
+      }
+    }, 65);
+
+    return () => window.clearInterval(intervalId);
+  }, [gameState.chapter, isPaused, hallwayStage, hallwayNearDoor, activeHallwayCue?.id]);
 
   // Subtle ambient sunset chord flourish on scenic transitions if audio is unmuted
   useEffect(() => {
@@ -257,46 +337,80 @@ export const AdventureGamePage: React.FC = () => {
   }, []);
 
   const hallwayDoorTargets = useMemo<NearbyTarget[]>(
-    () => [
-      {
-        type: 'colleague',
-        id: 'hallway-room-door',
-        label: 'Enter Investigation Studio',
-        focusPosition: [HALLWAY_DOOR_TARGET[0], 1.4, HALLWAY_DOOR_TARGET[2]],
-      },
-    ],
-    []
+    () =>
+      doorReadyToOpen && hallwayStage === 'walk_and_talk'
+        ? [
+          {
+            type: 'colleague',
+            id: 'hallway-room-door',
+            label: 'Open Door',
+            focusPosition: [HALLWAY_DOOR_TARGET[0], 1.4, HALLWAY_DOOR_TARGET[2]],
+          },
+        ]
+        : [],
+    [doorReadyToOpen, hallwayStage]
   );
 
-  const handleEnterInvestigationRoom = useCallback(() => {
+  const handleTriggerOpenHallwayDoor = useCallback(() => {
+    if (
+      gameState.chapter !== 'hallway' ||
+      hallwayStage !== 'walk_and_talk' ||
+      !doorReadyToOpen ||
+      doorTriggeredRef.current
+    ) {
+      return;
+    }
+    doorTriggeredRef.current = true;
+    soundFx.playInspect();
+    setNearbyTarget(null);
+    setActiveHallwayCue(null);
+    hallwayVoicePlayer.stop();
+    setHallwayStage('door_opening');
+  }, [gameState.chapter, hallwayStage, doorReadyToOpen]);
+
+  const handleDoorTransitionComplete = useCallback(() => {
     soundFx.playAccessGranted();
+    enteredViaDoorRef.current = true;
+    setRoomEntryActive(true);
+    setThresholdVeilAlpha(1);
     setNearbyTarget(null);
     setHallwayNearDoor(false);
+    setDoorReadyToOpen(false);
+    setActiveHallwayCue(null);
+    hallwayCamOverrideRef.current = null;
+    hallwayScriptedMoveRef.current = null;
     setGameState((prev) => ({ ...prev, chapter: 'investigation' }));
   }, []);
 
-  const handleHallwayPositionUpdate = useCallback((pos: [number, number, number]) => {
-    const pz = pos[2];
-    if (pz < 5.6) {
-      setHallwayDialogueStep((s) => Math.max(s, 1));
-    }
-    if (pz < 0.8) {
-      setHallwayDialogueStep((s) => Math.max(s, 2));
-    }
-    if (pz < -4.2) {
-      setHallwayDialogueStep((s) => Math.max(s, 3));
-    }
-    setHallwayNearDoor(pz <= -9.0);
-    if (pz <= -11.65) {
-      setHallwayDialogueStep(HALLWAY_DIALOGUE.length - 1);
-      handleEnterInvestigationRoom();
-    }
-  }, [handleEnterInvestigationRoom]);
+  const handleSkipHallwayIntro = useCallback(() => {
+    soundFx.playKeypress();
+    doorTriggeredRef.current = true;
+    enteredViaDoorRef.current = false;
+    setRoomEntryActive(false);
+    setThresholdVeilAlpha(0);
+    setNearbyTarget(null);
+    setHallwayNearDoor(false);
+    setDoorReadyToOpen(false);
+    setActiveHallwayCue(null);
+    hallwayVoicePlayer.stop();
+    hallwayCamOverrideRef.current = null;
+    hallwayScriptedMoveRef.current = null;
+    setGameState((prev) => ({ ...prev, chapter: 'investigation' }));
+  }, []);
+
+  const handleHallwayPositionUpdate = useCallback(
+    (pos: [number, number, number]) => {
+      if (hallwayStage !== 'walk_and_talk') return;
+      const near = pos[2] <= -9.4;
+      setHallwayNearDoor((prev) => (prev === near ? prev : near));
+    },
+    [hallwayStage]
+  );
 
   // Room station/NPC interaction dispatcher
   const handleInteractTarget = useCallback((target: NearbyTarget) => {
     if (target.id === 'hallway-room-door') {
-      handleEnterInvestigationRoom();
+      handleTriggerOpenHallwayDoor();
       return;
     }
     soundFx.playInspect();
@@ -318,7 +432,7 @@ export const AdventureGamePage: React.FC = () => {
         setActiveOverlay('colleague');
       }
     }
-  }, [gameState.puzzleSolved]);
+  }, [gameState.puzzleSolved, handleTriggerOpenHallwayDoor]);
 
   const handleSelectStationFrom3D = useCallback((station: InteractiveStationType) => {
     soundFx.playInspect();
@@ -410,17 +524,30 @@ export const AdventureGamePage: React.FC = () => {
     setTimeout(() => setCameraFlash(false), 320);
   };
 
-  // Reset entire 3D game cleanly back to Intro Briefing
+  // Reset entire 3D game cleanly back to the cinematic hallway opening
   const handleRestartAdventure = () => {
     soundFx.playKeypress();
+    hallwayVoicePlayer.stop();
     const clean = resetGameState();
+    narrationElapsedRef.current = 0;
+    doorWaitStartRef.current = null;
+    doorTriggeredRef.current = false;
+    enteredViaDoorRef.current = false;
+    hallwayCamOverrideRef.current = null;
+    hallwayScriptedMoveRef.current = null;
+    roomScriptedMoveRef.current = null;
     setGameState(clean);
+    setHallwayStage('establishing');
+    setHallwayRunId((id) => id + 1);
+    setHallwayNearDoor(false);
+    setDoorReadyToOpen(false);
+    setActiveHallwayCue(null);
+    setThresholdVeilAlpha(0);
+    setRoomEntryActive(false);
     setActiveOverlay('none');
     setSelectedWitness(null);
     setNearbyTarget(null);
     setIsPaused(false);
-    setHallwayDialogueStep(0);
-    setHallwayNearDoor(false);
     setColleagueAlertStep(0);
     setCarDialogueStep(0);
     setRevealDialogueStep(0);
@@ -445,13 +572,16 @@ export const AdventureGamePage: React.FC = () => {
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
+  const isHallwayChapter = gameState.chapter === 'hallway' || gameState.chapter === 'intro';
+
   const isControlLocked =
     isPaused ||
     activeOverlay !== 'none' ||
-    (gameState.chapter !== 'investigation' && gameState.chapter !== 'hallway');
+    (isHallwayChapter && hallwayStage !== 'walk_and_talk') ||
+    (!isHallwayChapter && gameState.chapter !== 'investigation') ||
+    roomEntryActive;
 
   const isInRoomChapter =
-    gameState.chapter === 'intro' ||
     gameState.chapter === 'investigation' ||
     gameState.chapter === 'colleague_alert';
 
@@ -461,26 +591,42 @@ export const AdventureGamePage: React.FC = () => {
       <Canvas
         shadows
         dpr={[1, 2]}
-        camera={{ position: [0, 3.2, 6.8], fov: 48 }}
+        camera={{ position: [0.22, 2.55, 12.2], fov: 48 }}
         className="w-full h-full cursor-grab active:cursor-grabbing"
       >
         <Suspense fallback={null}>
-          {gameState.chapter === 'hallway' && (
+          {isHallwayChapter && (
             <>
+              <HallwayDirector
+                key={`dir-${hallwayRunId}`}
+                stage={hallwayStage}
+                isPaused={isPaused}
+                playerPosRef={playerPosRef}
+                cinematicCameraRef={hallwayCamOverrideRef}
+                scriptedMoveRef={hallwayScriptedMoveRef}
+                onEstablishingComplete={() => setHallwayStage('walk_and_talk')}
+                onDoorThresholdFade={setThresholdVeilAlpha}
+                onDoorTransitionComplete={handleDoorTransitionComplete}
+              />
+
               <HallwayScene
-                doorOpen={hallwayNearDoor || hallwayDialogueStep >= HALLWAY_DIALOGUE.length - 1}
-                showDoorPrompt={hallwayNearDoor || nearbyTarget?.id === 'hallway-room-door'}
-                onSelectDoor={handleEnterInvestigationRoom}
+                doorOpen={hallwayStage === 'door_opening'}
+                showDoorPrompt={doorReadyToOpen && hallwayStage === 'walk_and_talk'}
+                onSelectDoor={handleTriggerOpenHallwayDoor}
               />
 
               <PlayerController
-                initialPosition={[-0.55, 0, 9.2]}
+                spawnKey={`hallway-${hallwayRunId}`}
+                initialPosition={[-0.54, 0, 8.6]}
                 initialRotationY={Math.PI}
                 bounds={HALLWAY_BOUNDS}
+                cameraBounds={hallwayCameraBounds}
                 obstacles={HALLWAY_OBSTACLES}
                 enableRoomStations={false}
                 extraTargets={hallwayDoorTargets}
                 isControlLocked={isControlLocked}
+                cinematicCameraRef={hallwayCamOverrideRef}
+                scriptedMoveRef={hallwayScriptedMoveRef}
                 externalPosRef={playerPosRef}
                 externalRotRef={playerRotRef}
                 companionPosRef={companionPosRef}
@@ -491,31 +637,42 @@ export const AdventureGamePage: React.FC = () => {
               />
 
               <CompanionController
+                key={`hallway-comp-${hallwayRunId}`}
                 mode="hallway"
                 playerPosRef={playerPosRef}
                 playerRotRef={playerRotRef}
                 companionPosRef={companionPosRef}
-                initialPosition={[0.55, 0, 8.6]}
+                initialPosition={[0.58, 0, 8.6]}
                 initialRotationY={Math.PI}
                 bounds={HALLWAY_BOUNDS}
                 obstacles={HALLWAY_OBSTACLES}
-                hallwayDoorReady={hallwayNearDoor || hallwayDialogueStep >= HALLWAY_DIALOGUE.length - 1}
-                showLabel={!isPaused}
-                onSelectCompanion={() => {
-                  soundFx.playKeypress();
-                  setHallwayDialogueStep((s) => Math.min(HALLWAY_DIALOGUE.length - 1, s + 1));
-                }}
+                isControlLocked={isControlLocked}
+                hallwayStage={hallwayStage}
+                isHallwaySpeaking={Boolean(activeHallwayCue)}
+                hallwayDoorReady={hallwayNearDoor}
+                showLabel={false}
               />
             </>
           )}
 
           {isInRoomChapter && (
             <>
+              <RoomEntryDirector
+                active={roomEntryActive}
+                isPaused={isPaused}
+                scriptedMoveRef={roomScriptedMoveRef}
+                onFadeUpdate={setThresholdVeilAlpha}
+                onEntryComplete={() => {
+                  enteredViaDoorRef.current = false;
+                  setRoomEntryActive(false);
+                }}
+              />
+
               <InvestigationRoomEnvironment
                 nearbyTargetId={nearbyTarget?.id ?? null}
                 completedConnectionIds={gameState.completedConnectionIds}
                 puzzleSolved={gameState.puzzleSolved}
-                showLabels={activeOverlay === 'none' && gameState.chapter === 'investigation' && !isPaused}
+                showLabels={activeOverlay === 'none' && gameState.chapter === 'investigation' && !roomEntryActive && !isPaused}
                 onSelectStation={handleSelectStationFrom3D}
               />
 
@@ -526,7 +683,7 @@ export const AdventureGamePage: React.FC = () => {
                   isNear={nearbyTarget?.id === w.id}
                   isTalking={activeOverlay === 'witness' && selectedWitness?.id === w.id}
                   isInterviewed={gameState.interviewedWitnessIds.includes(w.id)}
-                  showLabel={activeOverlay === 'none' && gameState.chapter === 'investigation' && !isPaused}
+                  showLabel={activeOverlay === 'none' && gameState.chapter === 'investigation' && !roomEntryActive && !isPaused}
                   onSelect={(witness) => {
                     soundFx.playInspect();
                     setSelectedWitness(witness);
@@ -536,12 +693,14 @@ export const AdventureGamePage: React.FC = () => {
               ))}
 
               <PlayerController
-                initialPosition={[-0.45, 0, 6.4]}
+                spawnKey={`room-${hallwayRunId}-${enteredViaDoorRef.current ? 'door' : 'direct'}`}
+                initialPosition={enteredViaDoorRef.current ? [-0.45, 0, 5.4] : [-0.45, 0, 2.7]}
                 initialRotationY={Math.PI}
                 bounds={INVESTIGATION_ROOM_BOUNDS}
                 obstacles={INVESTIGATION_ROOM_OBSTACLES}
                 isControlLocked={isControlLocked}
                 cameraOverride={getRoomCameraOverride()}
+                scriptedMoveRef={roomScriptedMoveRef}
                 externalPosRef={playerPosRef}
                 externalRotRef={playerRotRef}
                 companionPosRef={companionPosRef}
@@ -555,7 +714,7 @@ export const AdventureGamePage: React.FC = () => {
                 playerPosRef={playerPosRef}
                 playerRotRef={playerRotRef}
                 companionPosRef={companionPosRef}
-                initialPosition={[0.65, 0, 6.7]}
+                initialPosition={enteredViaDoorRef.current ? [0.68, 0, 5.95] : [0.72, 0, 3.35]}
                 initialRotationY={Math.PI}
                 bounds={INVESTIGATION_ROOM_BOUNDS}
                 obstacles={INVESTIGATION_ROOM_OBSTACLES}
@@ -564,9 +723,9 @@ export const AdventureGamePage: React.FC = () => {
                 isConversationActive={
                   activeOverlay === 'colleague' || gameState.chapter === 'colleague_alert'
                 }
-                isControlLocked={isControlLocked}
+                isControlLocked={roomEntryActive ? false : isControlLocked}
                 puzzleSolved={gameState.puzzleSolved}
-                showLabel={activeOverlay === 'none' && gameState.chapter === 'investigation' && !isPaused}
+                showLabel={activeOverlay === 'none' && gameState.chapter === 'investigation' && !roomEntryActive && !isPaused}
                 onSelectCompanion={() => handleSelectStationFrom3D('colleague')}
               />
             </>
@@ -602,6 +761,17 @@ export const AdventureGamePage: React.FC = () => {
       {/* Camera Flash Effect for Date Scene Photograph */}
       {cameraFlash && (
         <div className="absolute inset-0 z-50 bg-white/90 pointer-events-none transition-opacity" />
+      )}
+
+      {/* Soft Warm Amber Doorway Glow Veil concealing corridor -> studio transition */}
+      {thresholdVeilAlpha > 0.01 && (
+        <div
+          className="absolute inset-0 z-30 pointer-events-none"
+          style={{
+            background: 'radial-gradient(circle at 50% 45%, #fff5e0 0%, #f5cfa0 65%, #e6b885 100%)',
+            opacity: thresholdVeilAlpha,
+          }}
+        />
       )}
 
       {/* =========================================================
@@ -654,17 +824,26 @@ export const AdventureGamePage: React.FC = () => {
         </div>
 
         <div className="flex items-center space-x-2">
-          {gameState.chapter !== 'intro' && (
+          {isHallwayChapter && (
             <button
               type="button"
-              onClick={handleRestartAdventure}
-              className="px-3 py-1.5 rounded-full bg-[#fdfbf7] border border-[#d8c8b4] hover:border-[#8b3a2b] text-[#8b3a2b] text-xs font-mono font-bold flex items-center space-x-1.5 shadow-sm transition-colors"
-              aria-label="Restart adventure from beginning"
+              onClick={handleSkipHallwayIntro}
+              className="px-3 py-1.5 rounded-full bg-[#fdfbf7]/90 border border-[#d8c8b4] hover:border-[#8b3a2b] text-[#6d5b52] hover:text-[#38261e] text-xs font-mono font-bold transition-colors shadow-sm"
+              aria-label="Skip hallway intro"
             >
-              <RotateCcw className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">RESTART</span>
+              SKIP INTRO
             </button>
           )}
+
+          <button
+            type="button"
+            onClick={handleRestartAdventure}
+            className="px-3 py-1.5 rounded-full bg-[#fdfbf7] border border-[#d8c8b4] hover:border-[#8b3a2b] text-[#8b3a2b] text-xs font-mono font-bold flex items-center space-x-1.5 shadow-sm transition-colors"
+            aria-label="Restart adventure from beginning"
+          >
+            <RotateCcw className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">RESTART</span>
+          </button>
 
           <button
             type="button"
@@ -684,132 +863,23 @@ export const AdventureGamePage: React.FC = () => {
       </header>
 
       {/* =========================================================
-          CHAPTER: INTRO BRIEFING OVERLAY
+          CINEMATIC HALLWAY OPENING: MOVIE SUBTITLES & DOOR PROMPT
       ========================================================= */}
-      {gameState.chapter === 'intro' && (
-        <div className="fixed inset-0 z-30 flex items-center justify-center p-4 bg-[#2d2016]/60 backdrop-blur-sm">
-          <motion.div
-            initial={{ opacity: 0, y: 18 }}
-            animate={{ opacity: 1, y: 0 }}
-            className="max-w-lg w-full p-6 sm:p-8 rounded-3xl bg-[#fdfbf7] texture-paper border-2 border-[#c5a059] shadow-2xl space-y-5 text-center"
-          >
-            <div className="w-14 h-14 rounded-2xl bg-[#8b3a2b] text-[#faf6f0] mx-auto flex items-center justify-center shadow-md">
-              <Compass className="w-7 h-7 text-[#d4af37]" />
-            </div>
-
-            <div className="space-y-2">
-              <div className="text-[11px] font-mono font-bold text-[#8b3a2b] uppercase tracking-widest">
-                OPERATION: FIND HER // CASE BRIEFING
-              </div>
-              <h1 className="font-editorial text-3xl font-bold text-[#38261e]">
-                "Detective, Someone Has Gone Missing."
-              </h1>
-              <p className="font-serif italic text-base text-[#5c3d2e] leading-relaxed">
-                "Six people have been identified in connection with a mysterious case, each holding a memory, photograph, or clue. Walk down the studio hallway with your partner and step inside to piece the truth together."
-              </p>
-            </div>
-
-            <div className="p-4 rounded-2xl bg-[#f5ede2] border border-[#e4d8c8] text-left text-xs font-mono text-[#6d5b52] space-y-1">
-              <div><strong className="text-[#38261e]">• Opening Corridor:</strong> Walk with the Mystery Man to Room 207</div>
-              <div><strong className="text-[#38261e]">• Area A (West):</strong> Witness Desk &amp; {WITNESS_NPCS.length} Key Witnesses</div>
-              <div><strong className="text-[#38261e]">• Area B (East):</strong> Physical Scrapbook Table</div>
-              <div><strong className="text-[#38261e]">• Area C (North Wall):</strong> Interactive Evidence Board</div>
-              <div><strong className="text-[#38261e]">• Controls:</strong> WASD Move • Shift Sprint • Mouse Drag Look • [E] Interact</div>
-            </div>
-
-            <button
-              type="button"
-              onClick={() => {
-                soundFx.playAccessGranted();
-                setHallwayDialogueStep(0);
-                setHallwayNearDoor(false);
-                setGameState((prev) => ({ ...prev, chapter: 'hallway' }));
-              }}
-              className="w-full py-3.5 rounded-full bg-[#8b3a2b] hover:bg-[#722f22] text-[#faf6f0] font-mono text-xs sm:text-sm font-bold uppercase tracking-wider shadow-lg transition-all"
-            >
-              WALK TO INVESTIGATION STUDIO &rarr;
-            </button>
-          </motion.div>
-        </div>
-      )}
-
-      {/* =========================================================
-          CHAPTER: OPENING HALLWAY WALK & CASE BRIEFING HUD
-      ========================================================= */}
-      {gameState.chapter === 'hallway' && !isPaused && (
+      {isHallwayChapter && !isPaused && (
         <>
-          {/* Hallway Arrival Prompt when near Room 207 Doors */}
-          {(hallwayNearDoor || nearbyTarget?.id === 'hallway-room-door') && (
-            <div className="absolute bottom-44 left-1/2 -translate-x-1/2 z-30 pointer-events-auto animate-bounce">
+          {hallwayStage === 'walk_and_talk' && hallwayNearDoor && doorReadyToOpen && (
+            <div className="fixed bottom-28 left-1/2 -translate-x-1/2 z-30 pointer-events-auto">
               <button
                 type="button"
-                onClick={handleEnterInvestigationRoom}
-                className="px-5 py-2.5 rounded-full bg-[#8b3a2b] hover:bg-[#722f22] text-[#faf6f0] border-2 border-[#d4af37] font-mono text-xs font-bold uppercase tracking-wider flex items-center space-x-2 shadow-xl"
+                onClick={handleTriggerOpenHallwayDoor}
+                className="px-4 py-2 rounded-full bg-[#241812]/85 hover:bg-[#8b3a2b] text-[#faf6f0] border border-[#d4af37]/80 font-mono text-xs font-bold tracking-wider shadow-xl backdrop-blur-sm transition-colors"
               >
-                <Sparkles className="w-4 h-4 text-[#d4af37]" />
-                <span>PRESS [E] OR CLICK — ENTER INVESTIGATION STUDIO</span>
+                E — Open Door
               </button>
             </div>
           )}
 
-          <div className="fixed inset-x-4 bottom-6 sm:left-1/2 sm:-translate-x-1/2 sm:w-[640px] z-20 pointer-events-auto">
-            <motion.div
-              initial={{ opacity: 0, y: 14 }}
-              animate={{ opacity: 1, y: 0 }}
-              className="p-5 sm:p-6 rounded-3xl bg-[#fdfbf7]/95 backdrop-blur-md border-2 border-[#c5a059] shadow-2xl space-y-3"
-            >
-              <div className="flex items-center justify-between text-[11px] font-mono font-bold text-[#8b3a2b]">
-                <span>
-                  {HALLWAY_DIALOGUE[hallwayDialogueStep]?.speaker.toUpperCase()} // HALLWAY BRIEFING
-                </span>
-                <span>
-                  LINE {hallwayDialogueStep + 1} / {HALLWAY_DIALOGUE.length} • WALK WITH [W] OR [UP]
-                </span>
-              </div>
-
-              <p className="font-serif italic text-base sm:text-lg text-[#38261e] leading-relaxed">
-                "{HALLWAY_DIALOGUE[hallwayDialogueStep]?.line}"
-              </p>
-
-              <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                <div className="flex space-x-1.5">
-                  {HALLWAY_DIALOGUE.map((_, idx) => (
-                    <span
-                      key={idx}
-                      className={`h-2 rounded-full transition-all ${
-                        idx <= hallwayDialogueStep ? 'w-5 bg-[#8b3a2b]' : 'w-2 bg-[#dfd2c0]'
-                      }`}
-                    />
-                  ))}
-                </div>
-
-                <div className="flex items-center space-x-2">
-                  {hallwayDialogueStep < HALLWAY_DIALOGUE.length - 1 ? (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        soundFx.playKeypress();
-                        setHallwayDialogueStep((s) => Math.min(HALLWAY_DIALOGUE.length - 1, s + 1));
-                      }}
-                      className="px-5 py-2 rounded-full bg-[#8b3a2b] hover:bg-[#722f22] text-[#faf6f0] font-mono text-xs font-bold flex items-center space-x-1.5 shadow-sm"
-                    >
-                      <span>NEXT</span>
-                      <ArrowRight className="w-3.5 h-3.5" />
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={handleEnterInvestigationRoom}
-                      className="px-5 py-2 rounded-full bg-[#8b3a2b] hover:bg-[#722f22] text-[#faf6f0] font-mono text-xs font-bold flex items-center space-x-1.5 shadow-md"
-                    >
-                      <span>ENTER INVESTIGATION STUDIO</span>
-                      <ArrowRight className="w-3.5 h-3.5" />
-                    </button>
-                  )}
-                </div>
-              </div>
-            </motion.div>
-          </div>
+          {hallwayStage !== 'door_opening' && <CinematicSubtitles cue={activeHallwayCue} />}
         </>
       )}
 

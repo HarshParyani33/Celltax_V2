@@ -183,7 +183,7 @@ async function runVerification() {
     if (loadedModels.size < 7) throw new Error('Not all 7 GLBs loaded');
     if (failedRequests.length > 0) throw new Error('Failed GLB requests: ' + failedRequests.join(', '));
 
-    console.log('3. Testing audio controls & walking into Opening Hallway...');
+    console.log('3. Verifying cinematic hallway establishing shot (no blocking modal or Next button)...');
     await clickButtonContaining('SOUND OFF');
     await wait(250);
     await evalInBrowser(`document.querySelector('button[aria-label="Open audio volume controls"]').click()`);
@@ -191,27 +191,43 @@ async function runVerification() {
     const hasMixer = await evalInBrowser(`document.body.innerText.includes("SOUNDTRACK MIXER")`);
     if (!hasMixer) throw new Error('Audio mixer controls failed to open');
     await evalInBrowser(`document.querySelector('button[aria-label="Close audio mixer"]').click()`);
-    await wait(200);
+    await wait(700);
 
-    await clickButtonContaining('WALK TO INVESTIGATION STUDIO');
-    await wait(1100);
-    const hasHallwayLine1 = await evalInBrowser(`document.body.innerText.includes("missing-person case")`);
-    if (!hasHallwayLine1) throw new Error('Opening hallway Mystery Man briefing line 1 missing');
-    const hallStartPlayer = await evalInBrowser(`window.__ADVENTURE_DEBUG__`);
-    const hallStartCompanion = await evalInBrowser(`window.__COMPANION_DEBUG__`);
+    const hasNextButton = await evalInBrowser(`Array.from(document.querySelectorAll('button')).some(b => /\\bNEXT\\b/i.test(b.textContent || ''))`);
+    if (hasNextButton) throw new Error('Hallway opening must NOT have a Next button');
+
     await saveShot('23_hallway_opening.png');
 
-    console.log('3b. Walking down Hallway together toward Room 207...');
+    // Wait for establishing shot (~2.3s) to hand over playable walk_and_talk control
+    await wait(1600);
+    const hasSub1 = await evalInBrowser(`document.body.innerText.includes("strange one today") || document.body.innerText.includes("gone missing")`);
+    if (!hasSub1) throw new Error('Expected cinematic Mystery Man bottom subtitles to appear automatically');
+
+    // Verify Mystery Man stops beside player when she stands still (does not walk ahead alone)
+    const standP1 = await evalInBrowser(`window.__ADVENTURE_DEBUG__`);
+    const standC1 = await evalInBrowser(`window.__COMPANION_DEBUG__`);
+    await wait(700);
+    const standC2 = await evalInBrowser(`window.__COMPANION_DEBUG__`);
+    if (Math.abs(standC2.z - standC1.z) > 0.35) {
+      throw new Error(`Mystery Man walked ahead while player stood still: ${JSON.stringify({ standC1, standC2, standP1 })}`);
+    }
+
+    console.log('3b. Walk-and-talk down Hallway side-by-side toward Room 207...');
+    const hallStartPlayer = await evalInBrowser(`window.__ADVENTURE_DEBUG__`);
+    const hallStartCompanion = await evalInBrowser(`window.__COMPANION_DEBUG__`);
     await evalInBrowser(`(() => {
       window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyW', bubbles: true }));
       window.dispatchEvent(new KeyboardEvent('keydown', { code: 'ShiftLeft', bubbles: true }));
     })()`);
-    await wait(2600);
+    await wait(1100);
+    await saveShot('24_hallway_walking_subtitle.png');
+    await wait(1900);
     await evalInBrowser(`(() => {
       window.dispatchEvent(new KeyboardEvent('keyup', { code: 'KeyW', bubbles: true }));
       window.dispatchEvent(new KeyboardEvent('keyup', { code: 'ShiftLeft', bubbles: true }));
     })()`);
-    await wait(450);
+    await wait(1800);
+
     const hallMidPlayer = await evalInBrowser(`window.__ADVENTURE_DEBUG__`);
     const hallMidCompanion = await evalInBrowser(`window.__COMPANION_DEBUG__`);
     console.log('  -> Hallway move:', { hallStartPlayer, hallMidPlayer, hallStartCompanion, hallMidCompanion });
@@ -221,10 +237,19 @@ async function runVerification() {
     if (!hallMidCompanion || hallMidCompanion.z >= hallStartCompanion.z - 1.5) {
       throw new Error(`Mystery Man did not walk down hallway with player: ${JSON.stringify({ hallStartCompanion, hallMidCompanion })}`);
     }
-    await saveShot('24_hallway_walking_near_door.png');
 
-    await clickButtonContaining('ENTER INVESTIGATION STUDIO');
-    await wait(1200);
+    const hasDoorPrompt = await evalInBrowser(`document.body.innerText.includes("E — Open Door")`);
+    if (!hasDoorPrompt) throw new Error('Expected "E — Open Door" prompt near investigation room door');
+    await saveShot('24b_hallway_at_door_prompt.png');
+
+    console.log('3c. Pressing E to open Investigation Room door smoothly...');
+    await evalInBrowser(`window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyE', bubbles: true }))`);
+    await evalInBrowser(`window.dispatchEvent(new KeyboardEvent('keyup', { code: 'KeyE', bubbles: true }))`);
+    await wait(950);
+    await saveShot('24c_hallway_door_opening.png');
+
+    // Wait for smooth doorway glide & seamless room entrance
+    await wait(1900);
     await saveShot('25_room_entrance_with_companion.png');
 
     console.log('4. Verifying Mystery Man companion following AI inside Investigation Room...');
@@ -444,11 +469,15 @@ async function runVerification() {
     const hasDeclined = await evalInBrowser(`document.body.innerText.includes("WITH WARMTH & RESPECT")`);
     if (!hasDeclined) throw new Error('Respectful NO proposal branch failed to render');
 
-    // Verify top-HUD RESTART immediately returns to opening Intro Briefing
+    // Verify top-HUD RESTART immediately replays cinematic hallway opening + SKIP INTRO works cleanly
     await evalInBrowser(`document.querySelector('button[aria-label="Restart adventure from beginning"]').click()`);
-    await wait(450);
-    const hasIntroReset = await evalInBrowser(`document.body.innerText.includes("WALK TO INVESTIGATION STUDIO")`);
-    if (!hasIntroReset) throw new Error('Top-HUD RESTART button did not reset game back to intro');
+    await wait(600);
+    const hasSkipIntro = await evalInBrowser(`document.body.innerText.includes("SKIP INTRO")`);
+    if (!hasSkipIntro) throw new Error('Top-HUD RESTART button did not reset game back to hallway opening');
+    await clickButtonContaining('SKIP INTRO');
+    await wait(500);
+    const skippedToRoom = await evalInBrowser(`document.body.innerText.includes("Witnesses: 0/6")`);
+    if (!skippedToRoom) throw new Error('SKIP INTRO button did not transition cleanly into Investigation Room');
 
     if (consoleErrors.length > 0) throw new Error('Console errors detected: ' + consoleErrors.join(' | '));
     if (pageExceptions.length > 0) throw new Error('Uncaught page exceptions: ' + pageExceptions.join(', '));
