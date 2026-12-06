@@ -770,31 +770,54 @@ describe('Phase 1 Core Behavioral Logic Tests', () => {
       assert.strictEqual(state.puzzleSolved, true);
       assert.strictEqual(canAccessFinalReveal(state), true);
 
-      // Date scene still locked until proposalOutcome === 'accepted'
+      // Date & Club scenes locked until proposalOutcome resolved cleanly
       const blockedDate = transitionChapterSafely(state, 'date_scene');
       assert.notStrictEqual(blockedDate.chapter, 'date_scene');
+      const blockedClub = transitionChapterSafely(state, 'club_celebration');
+      assert.notStrictEqual(blockedClub.chapter, 'club_celebration');
 
+      // Ending A (YES): Date -> Club with endingOutcome === 'yes' & gallery unlocked
       const acceptedDate = transitionChapterSafely({ ...state, proposalOutcome: 'accepted' }, 'date_scene');
       assert.strictEqual(acceptedDate.chapter, 'date_scene');
+      const acceptedClub = transitionChapterSafely({ ...acceptedDate, dinnerCompleted: true, datePhotoTaken: true }, 'club_celebration');
+      assert.strictEqual(acceptedClub.chapter, 'club_celebration');
+      assert.strictEqual(acceptedClub.endingOutcome, 'yes');
+      assert.strictEqual(acceptedClub.clubReached, true);
+      assert.strictEqual(acceptedClub.finalGalleryUnlocked, true);
+
+      // Ending B (NO): Direct to Club without dinner, endingOutcome === 'no' & gallery unlocked
+      const declinedClub = transitionChapterSafely({ ...state, proposalOutcome: 'declined', dinnerCompleted: false }, 'club_celebration');
+      assert.strictEqual(declinedClub.chapter, 'club_celebration');
+      assert.strictEqual(declinedClub.endingOutcome, 'no');
+      assert.strictEqual(declinedClub.dinnerCompleted, false);
+      assert.strictEqual(declinedClub.finalGalleryUnlocked, true);
     });
 
-    it('advanceNotYetResponse should iterate through all 5 lines in order and never repeat the immediate previous line afterwards', async () => {
+    it('advanceNotYetResponse should shuffle through all 6 pickup lines without repeating consecutively or ending proposal', async () => {
       const { createInitialGameState, advanceNotYetResponse, NOT_YET_RESPONSES } = await import('../src/utils/gameProgression.ts');
 
+      assert.strictEqual(NOT_YET_RESPONSES.length, 6);
       let state = createInitialGameState();
-      const firstFiveLines = [];
+      state.chapter = 'proposal';
+
+      const firstCycle = [];
+      let prevLine = null;
       for (let i = 0; i < NOT_YET_RESPONSES.length; i++) {
-        const res = advanceNotYetResponse(state);
-        firstFiveLines.push(res.line);
+        const res = advanceNotYetResponse(state, () => ((i * 0.41 + 0.13) % 1));
+        assert.notStrictEqual(res.line, prevLine, `Pickup line repeated consecutively on attempt ${i + 1}`);
+        assert.strictEqual(res.nextState.proposalOutcome, 'pending');
+        assert.strictEqual(res.nextState.chapter, 'proposal');
+        firstCycle.push(res.line);
+        prevLine = res.line;
         state = res.nextState;
       }
-      assert.deepStrictEqual(firstFiveLines, NOT_YET_RESPONSES);
+      assert.strictEqual(new Set(firstCycle).size, 6, 'All 6 pickup lines must play once per shuffled cycle');
 
-      // Subsequent 15 cycles must NEVER repeat the immediately previous line
-      let prevLine = firstFiveLines[firstFiveLines.length - 1];
-      for (let j = 0; j < 15; j++) {
+      // Subsequent 18 calls across reshuffles must NEVER repeat the immediately previous line
+      for (let j = 0; j < 18; j++) {
         const res = advanceNotYetResponse(state, () => ((j * 0.37) % 1));
         assert.notStrictEqual(res.line, prevLine, `Line repeated consecutively on attempt ${NOT_YET_RESPONSES.length + j + 1}`);
+        assert.strictEqual(res.nextState.proposalOutcome, 'pending');
         prevLine = res.line;
         state = res.nextState;
       }

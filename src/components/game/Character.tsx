@@ -76,6 +76,22 @@ const HeldPropMesh: React.FC<{ prop: HeldPropType }> = ({ prop }) => {
     );
   }
 
+  if (prop === 'momo') {
+    return (
+      <group position={[0, -0.46, 0.12]}>
+        {/* Steamed pleated momo held in hand */}
+        <mesh scale={[1.15, 0.85, 1.15]} castShadow>
+          <sphereGeometry args={[0.075, 10, 10]} />
+          <meshStandardMaterial color="#f8efe0" roughness={0.52} />
+        </mesh>
+        <mesh position={[0, 0.055, 0]} castShadow>
+          <coneGeometry args={[0.032, 0.035, 6]} />
+          <meshStandardMaterial color="#efe0c9" roughness={0.6} />
+        </mesh>
+      </group>
+    );
+  }
+
   return null;
 };
 
@@ -452,6 +468,101 @@ export const Character: React.FC<CharacterProps> = ({
       leftArm.rotation.z = THREE.MathUtils.lerp(leftArm.rotation.z, -0.1, dtLerp);
       leftLeg.rotation.x = THREE.MathUtils.lerp(leftLeg.rotation.x, 0, dtLerp);
       rightLeg.rotation.x = THREE.MathUtils.lerp(rightLeg.rotation.x, 0, dtLerp);
+    } else if (animationState === 'dance_bounce') {
+      const beat = Math.abs(Math.sin(t * 5.6));
+      const alt = Math.sin(t * 5.6);
+      torso.position.y = THREE.MathUtils.lerp(torso.position.y, PIVOT_COORDS.torso[1] + beat * 0.11, dtLerp * 1.5);
+      torso.rotation.z = THREE.MathUtils.lerp(torso.rotation.z, alt * 0.08, dtLerp);
+      torso.rotation.y = THREE.MathUtils.lerp(torso.rotation.y, alt * 0.14, dtLerp);
+      torso.rotation.x = THREE.MathUtils.lerp(torso.rotation.x, 0.04, dtLerp);
+      head.rotation.y = THREE.MathUtils.lerp(head.rotation.y, alt * 0.16, dtLerp);
+      head.rotation.x = THREE.MathUtils.lerp(head.rotation.x, beat * 0.1 - 0.05, dtLerp);
+      leftArm.rotation.x = THREE.MathUtils.lerp(leftArm.rotation.x, -0.8 + alt * 0.4, dtLerp * 1.5);
+      rightArm.rotation.x = THREE.MathUtils.lerp(rightArm.rotation.x, -0.8 - alt * 0.4, dtLerp * 1.5);
+      leftArm.rotation.z = THREE.MathUtils.lerp(leftArm.rotation.z, -0.28, dtLerp);
+      rightArm.rotation.z = THREE.MathUtils.lerp(rightArm.rotation.z, 0.28, dtLerp);
+      leftLeg.rotation.x = THREE.MathUtils.lerp(leftLeg.rotation.x, alt * 0.28, dtLerp * 1.4);
+      rightLeg.rotation.x = THREE.MathUtils.lerp(rightLeg.rotation.x, -alt * 0.28, dtLerp * 1.4);
+    } else if (animationState === 'dance_sway') {
+      const sway = Math.sin(t * 3.8);
+      torso.position.y = THREE.MathUtils.lerp(torso.position.y, PIVOT_COORDS.torso[1] + Math.abs(sway) * 0.05, dtLerp);
+      torso.rotation.z = THREE.MathUtils.lerp(torso.rotation.z, sway * 0.15, dtLerp);
+      torso.rotation.y = THREE.MathUtils.lerp(torso.rotation.y, Math.cos(t * 3.8) * 0.22, dtLerp);
+      torso.rotation.x = THREE.MathUtils.lerp(torso.rotation.x, 0, dtLerp);
+      head.rotation.z = THREE.MathUtils.lerp(head.rotation.z, -sway * 0.12, dtLerp);
+      head.rotation.y = THREE.MathUtils.lerp(head.rotation.y, sway * 0.18, dtLerp);
+      leftArm.rotation.x = THREE.MathUtils.lerp(leftArm.rotation.x, -0.55 + sway * 0.35, dtLerp);
+      rightArm.rotation.x = THREE.MathUtils.lerp(rightArm.rotation.x, -0.55 - sway * 0.35, dtLerp);
+      leftArm.rotation.z = THREE.MathUtils.lerp(leftArm.rotation.z, -0.45 + sway * 0.15, dtLerp);
+      rightArm.rotation.z = THREE.MathUtils.lerp(rightArm.rotation.z, 0.45 + sway * 0.15, dtLerp);
+      leftLeg.rotation.x = THREE.MathUtils.lerp(leftLeg.rotation.x, sway * 0.16, dtLerp);
+      rightLeg.rotation.x = THREE.MathUtils.lerp(rightLeg.rotation.x, -sway * 0.16, dtLerp);
+    } else if (animationState === 'dance_hands_up') {
+      const pump = Math.sin(t * 6.4);
+      const hop = Math.abs(Math.sin(t * 6.4));
+      torso.position.y = THREE.MathUtils.lerp(torso.position.y, PIVOT_COORDS.torso[1] + hop * 0.12, dtLerp * 1.5);
+      torso.rotation.z = THREE.MathUtils.lerp(torso.rotation.z, pump * 0.06, dtLerp);
+      torso.rotation.y = THREE.MathUtils.lerp(torso.rotation.y, pump * 0.12, dtLerp);
+      head.rotation.x = THREE.MathUtils.lerp(head.rotation.x, -0.1 + hop * 0.06, dtLerp);
+      leftArm.rotation.x = THREE.MathUtils.lerp(leftArm.rotation.x, -2.45 + pump * 0.25, dtLerp * 1.6);
+      rightArm.rotation.x = THREE.MathUtils.lerp(rightArm.rotation.x, -2.45 - pump * 0.25, dtLerp * 1.6);
+      leftArm.rotation.z = THREE.MathUtils.lerp(leftArm.rotation.z, -0.35, dtLerp);
+      rightArm.rotation.z = THREE.MathUtils.lerp(rightArm.rotation.z, 0.35, dtLerp);
+      leftLeg.rotation.x = THREE.MathUtils.lerp(leftLeg.rotation.x, pump * 0.22, dtLerp);
+      rightLeg.rotation.x = THREE.MathUtils.lerp(rightLeg.rotation.x, -pump * 0.22, dtLerp);
+    } else if (animationState === 'dance_groove') {
+      const groove = Math.sin(t * 4.8);
+      const twist = Math.cos(t * 2.4);
+      torso.position.y = THREE.MathUtils.lerp(torso.position.y, PIVOT_COORDS.torso[1] + Math.abs(groove) * 0.07, dtLerp);
+      torso.rotation.y = THREE.MathUtils.lerp(torso.rotation.y, twist * 0.28, dtLerp);
+      torso.rotation.z = THREE.MathUtils.lerp(torso.rotation.z, groove * 0.09, dtLerp);
+      head.rotation.x = THREE.MathUtils.lerp(head.rotation.x, groove * 0.12, dtLerp);
+      head.rotation.y = THREE.MathUtils.lerp(head.rotation.y, -twist * 0.14, dtLerp);
+      leftArm.rotation.x = THREE.MathUtils.lerp(leftArm.rotation.x, -0.4 + groove * 0.25, dtLerp);
+      rightArm.rotation.x = THREE.MathUtils.lerp(rightArm.rotation.x, -1.15 + Math.cos(t * 4.8) * 0.3, dtLerp);
+      leftArm.rotation.z = THREE.MathUtils.lerp(leftArm.rotation.z, -0.22, dtLerp);
+      rightArm.rotation.z = THREE.MathUtils.lerp(rightArm.rotation.z, 0.3, dtLerp);
+      leftLeg.rotation.x = THREE.MathUtils.lerp(leftLeg.rotation.x, twist * 0.2, dtLerp);
+      rightLeg.rotation.x = THREE.MathUtils.lerp(rightLeg.rotation.x, -twist * 0.2, dtLerp);
+    } else if (animationState === 'dance_spin') {
+      const clap = Math.abs(Math.sin(t * 6.0));
+      torso.position.y = THREE.MathUtils.lerp(torso.position.y, PIVOT_COORDS.torso[1] + clap * 0.08, dtLerp);
+      torso.rotation.y = THREE.MathUtils.lerp(torso.rotation.y, Math.sin(t * 2.2) * 0.65, dtLerp);
+      torso.rotation.z = THREE.MathUtils.lerp(torso.rotation.z, Math.cos(t * 4.4) * 0.08, dtLerp);
+      head.rotation.y = THREE.MathUtils.lerp(head.rotation.y, Math.sin(t * 3.0) * 0.2, dtLerp);
+      leftArm.rotation.x = THREE.MathUtils.lerp(leftArm.rotation.x, -1.1, dtLerp);
+      rightArm.rotation.x = THREE.MathUtils.lerp(rightArm.rotation.x, -1.1, dtLerp);
+      leftArm.rotation.z = THREE.MathUtils.lerp(leftArm.rotation.z, 0.18 - clap * 0.32, dtLerp * 1.5);
+      rightArm.rotation.z = THREE.MathUtils.lerp(rightArm.rotation.z, -0.18 + clap * 0.32, dtLerp * 1.5);
+      leftLeg.rotation.x = THREE.MathUtils.lerp(leftLeg.rotation.x, Math.sin(t * 4.4) * 0.24, dtLerp);
+      rightLeg.rotation.x = THREE.MathUtils.lerp(rightLeg.rotation.x, -Math.sin(t * 4.4) * 0.24, dtLerp);
+    } else if (animationState === 'dance_freestyle') {
+      const s = Math.sin(t * 4.4);
+      const c = Math.cos(t * 6.6);
+      torso.position.y = THREE.MathUtils.lerp(torso.position.y, PIVOT_COORDS.torso[1] + Math.abs(c) * 0.09, dtLerp);
+      torso.rotation.z = THREE.MathUtils.lerp(torso.rotation.z, s * 0.12, dtLerp);
+      torso.rotation.y = THREE.MathUtils.lerp(torso.rotation.y, s * 0.32, dtLerp);
+      head.rotation.y = THREE.MathUtils.lerp(head.rotation.y, c * 0.18, dtLerp);
+      leftArm.rotation.x = THREE.MathUtils.lerp(leftArm.rotation.x, -1.7 + s * 0.5, dtLerp);
+      rightArm.rotation.x = THREE.MathUtils.lerp(rightArm.rotation.x, -0.5 + c * 0.45, dtLerp);
+      leftArm.rotation.z = THREE.MathUtils.lerp(leftArm.rotation.z, -0.35, dtLerp);
+      rightArm.rotation.z = THREE.MathUtils.lerp(rightArm.rotation.z, 0.38, dtLerp);
+      leftLeg.rotation.x = THREE.MathUtils.lerp(leftLeg.rotation.x, c * 0.26, dtLerp);
+      rightLeg.rotation.x = THREE.MathUtils.lerp(rightLeg.rotation.x, -c * 0.26, dtLerp);
+    } else if (animationState === 'dance_partner') {
+      const b = Math.sin(t * 5.0);
+      const lift = Math.abs(Math.sin(t * 5.0));
+      torso.position.y = THREE.MathUtils.lerp(torso.position.y, PIVOT_COORDS.torso[1] + lift * 0.085, dtLerp * 1.4);
+      torso.rotation.y = THREE.MathUtils.lerp(torso.rotation.y, Math.sin(t * 2.5) * 0.22, dtLerp);
+      torso.rotation.z = THREE.MathUtils.lerp(torso.rotation.z, b * 0.07, dtLerp);
+      head.rotation.x = THREE.MathUtils.lerp(head.rotation.x, lift * 0.08 - 0.04, dtLerp);
+      head.rotation.y = THREE.MathUtils.lerp(head.rotation.y, Math.sin(t * 2.0) * 0.15, dtLerp);
+      leftArm.rotation.x = THREE.MathUtils.lerp(leftArm.rotation.x, -0.65 + b * 0.28, dtLerp);
+      rightArm.rotation.x = THREE.MathUtils.lerp(rightArm.rotation.x, -1.85 + Math.cos(t * 5.0) * 0.25, dtLerp);
+      leftArm.rotation.z = THREE.MathUtils.lerp(leftArm.rotation.z, -0.24, dtLerp);
+      rightArm.rotation.z = THREE.MathUtils.lerp(rightArm.rotation.z, 0.28, dtLerp);
+      leftLeg.rotation.x = THREE.MathUtils.lerp(leftLeg.rotation.x, b * 0.24, dtLerp);
+      rightLeg.rotation.x = THREE.MathUtils.lerp(rightLeg.rotation.x, -b * 0.24, dtLerp);
     }
 
     leftLeg.position.y = THREE.MathUtils.lerp(leftLeg.position.y, targetLeftLegY, dtLerp);

@@ -8,9 +8,16 @@ export type AnimationState =
   | 'stand_up'
   | 'sit'
   | 'celebrate'
-  | 'wave';
+  | 'wave'
+  | 'dance_bounce'
+  | 'dance_sway'
+  | 'dance_hands_up'
+  | 'dance_groove'
+  | 'dance_spin'
+  | 'dance_freestyle'
+  | 'dance_partner';
 
-export type HeldPropType = 'none' | 'bouquet' | 'alt_bouquet' | 'camera' | 'notepad';
+export type HeldPropType = 'none' | 'bouquet' | 'alt_bouquet' | 'camera' | 'notepad' | 'momo';
 
 export type GameChapter =
   | 'intro'
@@ -22,9 +29,10 @@ export type GameChapter =
   | 'overlook_explore'
   | 'proposal'
   | 'proposal_declined_ending'
-  | 'date_scene';
+  | 'date_scene'
+  | 'club_celebration';
 
-export interface HallwayNarrationCue {
+export interface VoiceCaptionCue {
   id: string;
   speaker: string;
   text: string;
@@ -33,6 +41,8 @@ export interface HallwayNarrationCue {
   endTimeSec: number;
   fallbackDurationSec: number;
 }
+
+export type HallwayNarrationCue = VoiceCaptionCue;
 
 export type InteractiveStationType = 'witness' | 'witness_desk' | 'scrapbook' | 'evidence_board' | 'colleague';
 
@@ -175,5 +185,11 @@ export interface GameProgressionState {
   proposalOutcome: 'pending' | 'accepted' | 'declined';
   notYetCount: number;
   lastNotYetIndex: number | null;
+  notYetDeck: number[];
+  currentPickupLineIndex: number | null;
+  dinnerCompleted: boolean;
   datePhotoTaken: boolean;
+  clubReached: boolean;
+  endingOutcome: 'pending' | 'yes' | 'no';
+  finalGalleryUnlocked: boolean;
 }

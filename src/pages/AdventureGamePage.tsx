@@ -2,7 +2,7 @@ import React, { useState, useEffect, Suspense, useCallback, useRef, useMemo } fr
 import * as THREE from 'three';
 import { Canvas } from '@react-three/fiber';
 import { useProgress } from '@react-three/drei';
-import { AnimatePresence, motion } from 'framer-motion';
+import { AnimatePresence } from 'framer-motion';
 import {
   ArrowRight,
   BookOpen,
@@ -18,6 +18,7 @@ import {
   RotateCcw,
   Sparkles,
   Users,
+  Utensils,
 } from 'lucide-react';
 import { AudioSettingsControl } from '../components/game/AudioSettingsControl';
 import { InvestigationRoomEnvironment } from '../components/game/InvestigationRoomEnvironment';
@@ -36,32 +37,39 @@ import {
   ProposalStep,
 } from '../components/game/OverlookRevealAndProposalScene';
 import { DateScene, DateStage } from '../components/game/DateScene';
+import { ClubCelebrationScene } from '../components/game/ClubCelebrationScene';
 import { FinalBirthdayOverlay } from '../components/game/FinalBirthdayOverlay';
 import {
-  CAR_JOURNEY_DIALOGUE,
   COLLEAGUE_POSITION,
   EVIDENCE_CONNECTION_RULES,
   HALLWAY_BOUNDS,
   HALLWAY_DOOR_TARGET,
-  IDENTITY_REVEAL_DIALOGUE,
   INVESTIGATION_ROOM_BOUNDS,
   INVESTIGATION_ROOM_OBSTACLES,
-  PROPOSAL_INTRO_DIALOGUE,
-  DATE_SCENE_DIALOGUE,
   SCRAPBOOK_BOOK_PAGES,
   STATION_COORDS,
   WITNESS_NPCS,
 } from '../data/witnessGameData';
 import {
+  CAR_JOURNEY_CUES,
+  CLUB_NO_CAPTION_CUE,
+  CLUB_YES_CAPTION_CUE,
+  COLLEAGUE_ALERT_CUES,
+  DINNER_ARRIVE_CUE,
+  DINNER_MOMO_COMMENT_CUE,
+  DINNER_PHOTO_CUE,
   HALLWAY_FINAL_CUE_START_SEC,
   HALLWAY_NARRATION_CUES,
+  IDENTITY_REVEAL_CUES,
+  PROPOSAL_ACCEPTED_CUE,
+  PROPOSAL_DECLINED_CUE,
   resolveActiveNarrationCue,
 } from '../data/hallwayNarration';
 import type {
   GameProgressionState,
-  HallwayNarrationCue,
   InteractiveStationType,
   NearbyTarget,
+  VoiceCaptionCue,
   WitnessData,
 } from '../types/game';
 import {
@@ -132,7 +140,6 @@ export const AdventureGamePage: React.FC = () => {
   const [hallwayRunId, setHallwayRunId] = useState(0);
   const [hallwayNearDoor, setHallwayNearDoor] = useState(false);
   const [doorReadyToOpen, setDoorReadyToOpen] = useState(false);
-  const [activeHallwayCue, setActiveHallwayCue] = useState<HallwayNarrationCue | null>(null);
   const [thresholdVeilAlpha, setThresholdVeilAlpha] = useState(0);
   const [roomEntryActive, setRoomEntryActive] = useState(false);
 
@@ -141,20 +148,18 @@ export const AdventureGamePage: React.FC = () => {
   const doorTriggeredRef = useRef(false);
   const enteredViaDoorRef = useRef(false);
 
-  // Sub-states for dialogue & cutscenes
-  const [colleagueAlertStep, setColleagueAlertStep] = useState(0);
-  const [carDialogueStep, setCarDialogueStep] = useState(0);
-  const [revealDialogueStep, setRevealDialogueStep] = useState(0);
+  // Sub-states for cinematic captions, cutscenes, proposal & endings
+  const [activeHallwayCue, setActiveHallwayCue] = useState<VoiceCaptionCue | null>(null);
+  const [storyCaptionCue, setStoryCaptionCue] = useState<VoiceCaptionCue | null>(null);
+  const [carAngleIndex, setCarAngleIndex] = useState(0);
 
   // Proposal Choreography State
   const [proposalStep, setProposalStep] = useState<ProposalStep>('walking');
-  const [proposalLineIdx, setProposalLineIdx] = useState(0);
-  const [notYetLine, setNotYetLine] = useState<string | null>(null);
   const [useAltBouquet, setUseAltBouquet] = useState(false);
 
   // Date Scene State
   const [dateStage, setDateStage] = useState<DateStage>('walking');
-  const [dateDialogueIdx, setDateDialogueIdx] = useState(0);
+  const [momoTasted, setMomoTasted] = useState(false);
   const [cameraFlash, setCameraFlash] = useState(false);
   const [showFinalLetter, setShowFinalLetter] = useState(false);
 
@@ -167,16 +172,20 @@ export const AdventureGamePage: React.FC = () => {
     setGameState(next);
   }, []);
 
-  // Resolve active background soundtrack scene cleanly without restarting identical room tracks
+  // Resolve active background soundtrack scene cleanly without modifying BGM catalog/manager
   const currentMusicScene =
     gameState.chapter === 'hallway'
       ? 'briefing'
-      : resolveMusicScene({
-        chapter: gameState.chapter,
-        activeOverlay,
-        showFinalLetter,
-        isPaused,
-      });
+      : gameState.chapter === 'club_celebration'
+        ? showFinalLetter
+          ? 'birthday_letter'
+          : 'dinner_date'
+        : resolveMusicScene({
+          chapter: gameState.chapter,
+          activeOverlay,
+          showFinalLetter,
+          isPaused,
+        });
 
   useEffect(() => {
     bgmManager.setScene(currentMusicScene);
@@ -242,6 +251,186 @@ export const AdventureGamePage: React.FC = () => {
       soundFx.playSunsetChord();
     }
   }, [gameState.chapter]);
+
+  // Unified pause-aware timed caption/cutscene runner for 3D interviews, alert, car, reveal, date & club
+  useEffect(() => {
+    // 1. Live 3D Witness Interview captions (camera focused on 3D NPC)
+    if (gameState.chapter === 'investigation' && activeOverlay === 'witness' && selectedWitness) {
+      handleMarkWitnessInterviewed(selectedWitness);
+      const lines = [selectedWitness.introDialogue, ...selectedWitness.dialogueLines];
+      const cues: VoiceCaptionCue[] = lines.map((text, idx) => ({
+        id: `${selectedWitness.id}-live-${idx}`,
+        speaker: selectedWitness.shortName,
+        text,
+        audioAssetPath: selectedWitness.optionalVoiceNote.audioUrl || '',
+        startTimeSec: idx * 3.3,
+        endTimeSec: (idx + 1) * 3.3 - 0.15,
+        fallbackDurationSec: 3.15,
+      }));
+      const totalSec = lines.length * 3.3 + 0.4;
+      let elapsed = 0;
+      let lastMs = performance.now();
+      setStoryCaptionCue(cues[0] ?? null);
+
+      const onKey = (e: KeyboardEvent) => {
+        if (e.key === 'Escape') {
+          setActiveOverlay('none');
+          setSelectedWitness(null);
+          setStoryCaptionCue(null);
+        }
+      };
+      window.addEventListener('keydown', onKey);
+
+      const id = window.setInterval(() => {
+        const now = performance.now();
+        const dt = Math.min(0.25, Math.max(0, (now - lastMs) / 1000));
+        lastMs = now;
+        if (isPaused) return;
+        elapsed += dt;
+        const cue = resolveActiveNarrationCue(elapsed, cues);
+        setStoryCaptionCue((prev) => (prev?.id === cue?.id ? prev : cue));
+        if (elapsed >= totalSec) {
+          setStoryCaptionCue(null);
+          setActiveOverlay('none');
+          setSelectedWitness(null);
+        }
+      }, 75);
+
+      return () => {
+        window.clearInterval(id);
+        window.removeEventListener('keydown', onKey);
+      };
+    }
+
+    // 2. Casual Mystery Man room hint caption (auto-dismisses cleanly)
+    if (gameState.chapter === 'investigation' && activeOverlay === 'colleague') {
+      const hintCue: VoiceCaptionCue = {
+        id: `room-hint-${Date.now()}`,
+        speaker: 'Mystery Man',
+        text: `Talk to all six witnesses (${gameState.interviewedWitnessIds.length}/6) and read the scrapbook, then connect clues on the corkboard.`,
+        audioAssetPath: '',
+        startTimeSec: 0,
+        endTimeSec: 4.5,
+        fallbackDurationSec: 4.5,
+      };
+      setStoryCaptionCue(hintCue);
+      const timer = window.setTimeout(() => {
+        setStoryCaptionCue(null);
+        setActiveOverlay('none');
+      }, 4500);
+      return () => window.clearTimeout(timer);
+    }
+
+    // 3. Colleague Discovery Breakthrough -> auto-advances to scenic car drive
+    if (gameState.chapter === 'colleague_alert') {
+      let elapsed = 0;
+      let lastMs = performance.now();
+      setStoryCaptionCue(COLLEAGUE_ALERT_CUES[0]);
+      const id = window.setInterval(() => {
+        const now = performance.now();
+        const dt = Math.min(0.25, Math.max(0, (now - lastMs) / 1000));
+        lastMs = now;
+        if (isPaused) return;
+        elapsed += dt;
+        const cue = resolveActiveNarrationCue(elapsed, COLLEAGUE_ALERT_CUES);
+        setStoryCaptionCue((prev) => (prev?.id === cue?.id ? prev : cue));
+        hallwayVoicePlayer.syncCue(cue?.id ?? null, false);
+        if (elapsed >= 5.5) {
+          setStoryCaptionCue(null);
+          setCarAngleIndex(0);
+          setGameState((prev) => transitionChapterSafely(prev, 'car_cutscene'));
+        }
+      }, 75);
+      return () => window.clearInterval(id);
+    }
+
+    // 4. Car Journey Cutscene — captions + camera cuts ONLY (no dialog box / Next button)
+    if (gameState.chapter === 'car_cutscene') {
+      let elapsed = 0;
+      let lastMs = performance.now();
+      setStoryCaptionCue(CAR_JOURNEY_CUES[0]);
+      const id = window.setInterval(() => {
+        const now = performance.now();
+        const dt = Math.min(0.25, Math.max(0, (now - lastMs) / 1000));
+        lastMs = now;
+        if (isPaused) return;
+        elapsed += dt;
+        const cue = resolveActiveNarrationCue(elapsed, CAR_JOURNEY_CUES);
+        setStoryCaptionCue((prev) => (prev?.id === cue?.id ? prev : cue));
+        if (cue) {
+          const idx = CAR_JOURNEY_CUES.findIndex((c) => c.id === cue.id);
+          if (idx >= 0) setCarAngleIndex(idx);
+        }
+        hallwayVoicePlayer.syncCue(cue?.id ?? null, false);
+        if (elapsed >= 17.2) {
+          setStoryCaptionCue(null);
+          setGameState((prev) => transitionChapterSafely(prev, 'identity_reveal'));
+        }
+      }, 75);
+      return () => window.clearInterval(id);
+    }
+
+    // 5. Identity Reveal Cutscene — cinematic captions -> scenic overlook exploration
+    if (gameState.chapter === 'identity_reveal') {
+      let elapsed = 0;
+      let lastMs = performance.now();
+      setStoryCaptionCue(IDENTITY_REVEAL_CUES[0]);
+      const id = window.setInterval(() => {
+        const now = performance.now();
+        const dt = Math.min(0.25, Math.max(0, (now - lastMs) / 1000));
+        lastMs = now;
+        if (isPaused) return;
+        elapsed += dt;
+        const cue = resolveActiveNarrationCue(elapsed, IDENTITY_REVEAL_CUES);
+        setStoryCaptionCue((prev) => (prev?.id === cue?.id ? prev : cue));
+        hallwayVoicePlayer.syncCue(cue?.id ?? null, false);
+        if (elapsed >= 16.4) {
+          setStoryCaptionCue(null);
+          setGameState((prev) => transitionChapterSafely(prev, 'overlook_explore'));
+        }
+      }, 75);
+      return () => window.clearInterval(id);
+    }
+
+    // 6. Respectful NO Ending -> direct transition to Friendship Club Celebration (NO dinner)
+    if (gameState.chapter === 'proposal_declined_ending') {
+      setStoryCaptionCue(PROPOSAL_DECLINED_CUE);
+      hallwayVoicePlayer.syncCue(PROPOSAL_DECLINED_CUE.id, isPaused);
+      const timer = window.setTimeout(() => {
+        setStoryCaptionCue(null);
+        setShowFinalLetter(false);
+        setGameState((prev) => transitionChapterSafely(prev, 'club_celebration'));
+      }, 3600);
+      return () => window.clearTimeout(timer);
+    }
+
+    // 7. Romantic Date Scene auto-walk to candlelit seating
+    if (gameState.chapter === 'date_scene' && dateStage === 'walking') {
+      setStoryCaptionCue(DINNER_ARRIVE_CUE);
+      const timer = window.setTimeout(() => {
+        setDateStage('sitting');
+        setStoryCaptionCue(null);
+      }, 2500);
+      return () => window.clearTimeout(timer);
+    }
+
+    // 8. Nightclub Celebration opening caption (distinct YES vs NO)
+    if (gameState.chapter === 'club_celebration') {
+      const cue =
+        gameState.endingOutcome === 'yes' ? CLUB_YES_CAPTION_CUE : CLUB_NO_CAPTION_CUE;
+      setStoryCaptionCue(cue);
+      hallwayVoicePlayer.syncCue(cue.id, isPaused);
+      const timer = window.setTimeout(() => setStoryCaptionCue(null), 6200);
+      return () => window.clearTimeout(timer);
+    }
+  }, [
+    gameState.chapter,
+    gameState.endingOutcome,
+    activeOverlay,
+    selectedWitness,
+    isPaused,
+    dateStage,
+  ]);
 
   // Camera focus override when inspecting stations in the Investigation Room
   const getRoomCameraOverride = () => {
@@ -415,6 +604,7 @@ export const AdventureGamePage: React.FC = () => {
     }
     soundFx.playInspect();
     if (target.type === 'witness' && target.witness) {
+      handleMarkWitnessInterviewed(target.witness);
       setSelectedWitness(target.witness);
       setActiveOverlay('witness');
     } else if (target.type === 'witness_desk') {
@@ -426,13 +616,12 @@ export const AdventureGamePage: React.FC = () => {
       setActiveOverlay('evidence_board');
     } else if (target.type === 'colleague') {
       if (gameState.puzzleSolved) {
-        setColleagueAlertStep(0);
         setGameState((prev) => transitionChapterSafely(prev, 'colleague_alert'));
       } else {
         setActiveOverlay('colleague');
       }
     }
-  }, [gameState.puzzleSolved, handleTriggerOpenHallwayDoor]);
+  }, [gameState.puzzleSolved, handleTriggerOpenHallwayDoor, handleMarkWitnessInterviewed]);
 
   const handleSelectStationFrom3D = useCallback((station: InteractiveStationType) => {
     soundFx.playInspect();
@@ -445,7 +634,6 @@ export const AdventureGamePage: React.FC = () => {
       setActiveOverlay('evidence_board');
     } else if (station === 'colleague') {
       if (gameState.puzzleSolved) {
-        setColleagueAlertStep(0);
         setGameState((prev) => transitionChapterSafely(prev, 'colleague_alert'));
       } else {
         setActiveOverlay('colleague');
@@ -453,11 +641,10 @@ export const AdventureGamePage: React.FC = () => {
     }
   }, [gameState.puzzleSolved]);
 
-  // Triggered when Evidence Board puzzle is solved and player clicks Continue/Talk to Partner
+  // Triggered when Evidence Board puzzle is solved and player proceeds
   const handlePuzzleSolvedProceed = () => {
     soundFx.playAccessGranted();
     setActiveOverlay('none');
-    setColleagueAlertStep(0);
     setGameState((prev) => transitionChapterSafely(prev, 'colleague_alert'));
   };
 
@@ -465,35 +652,48 @@ export const AdventureGamePage: React.FC = () => {
   const startProposalSequence = () => {
     soundFx.playSunsetChord();
     setProposalStep('walking');
-    setProposalLineIdx(0);
-    setNotYetLine(null);
+    setStoryCaptionCue(null);
     setGameState((prev) => transitionChapterSafely(prev, 'proposal'));
   };
 
-  // Proposal Choice Handlers
+  // Proposal Choice Handlers (Rotating NOT YET loop, YES -> Dinner -> Club, NO -> Direct Club)
   const handleProposalAccept = () => {
     soundFx.playCelebration();
     setProposalStep('accepted');
+    setStoryCaptionCue(PROPOSAL_ACCEPTED_CUE);
     setGameState((prev) => ({
       ...prev,
       proposalOutcome: 'accepted',
+      endingOutcome: 'yes',
     }));
+    window.setTimeout(() => {
+      setStoryCaptionCue(null);
+      setDateStage('walking');
+      setMomoTasted(false);
+      setShowFinalLetter(false);
+      setGameState((prev) => transitionChapterSafely(prev, 'date_scene'));
+    }, 2600);
   };
 
   const handleProposalNotYet = () => {
     soundFx.playGentleError();
     const result = advanceNotYetResponse(gameState);
-    setNotYetLine(result.line);
     setUseAltBouquet(result.useAltBouquet);
     setProposalStep('not_yet');
     setGameState(result.nextState);
-  };
-
-  const handleProposalTryAgain = () => {
-    soundFx.playKeypress();
-    setNotYetLine(null);
-    setProposalLineIdx(0);
-    setProposalStep('walking');
+    setStoryCaptionCue({
+      id: `pickup-line-${result.nextState.currentPickupLineIndex}-${result.nextState.notYetCount}`,
+      speaker: 'Mystery Man',
+      text: result.line,
+      audioAssetPath: `/audio/proposal/pickup_${(result.nextState.currentPickupLineIndex ?? 0) + 1}.mp3`,
+      startTimeSec: 0,
+      endTimeSec: 2.7,
+      fallbackDurationSec: 2.7,
+    });
+    window.setTimeout(() => {
+      setStoryCaptionCue(null);
+      setProposalStep('kneeling');
+    }, 2700);
   };
 
   const handleProposalDecline = () => {
@@ -502,26 +702,48 @@ export const AdventureGamePage: React.FC = () => {
     setGameState((prev) => ({
       ...prev,
       proposalOutcome: 'declined',
+      endingOutcome: 'no',
+      dinnerCompleted: false,
       chapter: 'proposal_declined_ending',
     }));
   };
 
-  // Enter Date Scene after YES
-  const handleEnterDateScene = () => {
-    soundFx.playCelebration();
-    setDateStage('walking');
-    setDateDialogueIdx(0);
-    setShowFinalLetter(false);
-    setGameState((prev) => transitionChapterSafely(prev, 'date_scene'));
-  };
+  // Optional Momo Dinner Interaction + Commentary Caption
+  const handleTasteMomo = useCallback(() => {
+    soundFx.playInspect();
+    setMomoTasted(true);
+    setGameState((prev) => ({ ...prev, dinnerCompleted: true }));
+    setStoryCaptionCue(DINNER_MOMO_COMMENT_CUE);
+    window.setTimeout(() => {
+      setStoryCaptionCue((cur) => (cur?.id === DINNER_MOMO_COMMENT_CUE.id ? null : cur));
+    }, 4000);
+  }, []);
 
   // Date Camera Snap
   const handleTakeDatePhoto = () => {
     soundFx.playCameraShutter();
     setDateStage('photo');
     setCameraFlash(true);
-    setGameState((prev) => ({ ...prev, datePhotoTaken: true }));
+    setGameState((prev) => ({
+      ...prev,
+      dinnerCompleted: true,
+      datePhotoTaken: true,
+    }));
+    setStoryCaptionCue(DINNER_PHOTO_CUE);
     setTimeout(() => setCameraFlash(false), 320);
+  };
+
+  // Transition cleanly from Dinner Date to YES Ending Club Celebration
+  const handleEnterClubFromDinner = () => {
+    soundFx.playCelebration();
+    setStoryCaptionCue(null);
+    setShowFinalLetter(false);
+    setGameState((prev) =>
+      transitionChapterSafely(
+        { ...prev, dinnerCompleted: true, endingOutcome: 'yes' },
+        'club_celebration'
+      )
+    );
   };
 
   // Reset entire 3D game cleanly back to the cinematic hallway opening
@@ -542,21 +764,18 @@ export const AdventureGamePage: React.FC = () => {
     setHallwayNearDoor(false);
     setDoorReadyToOpen(false);
     setActiveHallwayCue(null);
+    setStoryCaptionCue(null);
+    setCarAngleIndex(0);
     setThresholdVeilAlpha(0);
     setRoomEntryActive(false);
     setActiveOverlay('none');
     setSelectedWitness(null);
     setNearbyTarget(null);
     setIsPaused(false);
-    setColleagueAlertStep(0);
-    setCarDialogueStep(0);
-    setRevealDialogueStep(0);
     setProposalStep('walking');
-    setProposalLineIdx(0);
-    setNotYetLine(null);
     setUseAltBouquet(false);
     setDateStage('walking');
-    setDateDialogueIdx(0);
+    setMomoTasted(false);
     setCameraFlash(false);
     setShowFinalLetter(false);
   };
@@ -732,7 +951,10 @@ export const AdventureGamePage: React.FC = () => {
           )}
 
           {gameState.chapter === 'car_cutscene' && (
-            <CarJourneyScene dialogueStep={carDialogueStep} />
+            <CarJourneyScene
+              dialogueStep={carAngleIndex}
+              isSpeaking={Boolean(storyCaptionCue)}
+            />
           )}
 
           {(gameState.chapter === 'identity_reveal' ||
@@ -750,7 +972,17 @@ export const AdventureGamePage: React.FC = () => {
             )}
 
           {gameState.chapter === 'date_scene' && (
-            <DateScene dateStage={dateStage} />
+            <DateScene
+              dateStage={dateStage}
+              momoTasted={momoTasted}
+              onTasteMomo={handleTasteMomo}
+            />
+          )}
+
+          {gameState.chapter === 'club_celebration' && (
+            <ClubCelebrationScene
+              endingOutcome={gameState.endingOutcome === 'no' ? 'no' : 'yes'}
+            />
           )}
         </Suspense>
       </Canvas>
@@ -834,6 +1066,30 @@ export const AdventureGamePage: React.FC = () => {
               SKIP INTRO
             </button>
           )}
+
+          {(gameState.chapter === 'colleague_alert' ||
+            gameState.chapter === 'car_cutscene' ||
+            gameState.chapter === 'identity_reveal') && (
+              <button
+                type="button"
+                onClick={() => {
+                  soundFx.playKeypress();
+                  setStoryCaptionCue(null);
+                  if (gameState.chapter === 'colleague_alert') {
+                    setCarAngleIndex(0);
+                    setGameState((prev) => transitionChapterSafely(prev, 'car_cutscene'));
+                  } else if (gameState.chapter === 'car_cutscene') {
+                    setGameState((prev) => transitionChapterSafely(prev, 'identity_reveal'));
+                  } else {
+                    setGameState((prev) => transitionChapterSafely(prev, 'overlook_explore'));
+                  }
+                }}
+                className="px-3 py-1.5 rounded-full bg-[#fdfbf7]/90 border border-[#d8c8b4] hover:border-[#8b3a2b] text-[#6d5b52] hover:text-[#38261e] text-xs font-mono font-bold transition-colors shadow-sm"
+                aria-label="Skip cutscene"
+              >
+                SKIP SCENE &rarr;
+              </button>
+            )}
 
           <button
             type="button"
@@ -967,12 +1223,40 @@ export const AdventureGamePage: React.FC = () => {
       )}
 
       {/* =========================================================
-          ROOM MODALS (Witness, Desk Folders, Scrapbook, Evidence Board, Colleague Hint)
+          UNIFIED CINEMATIC SUBTITLES ACROSS SCENES (Phase 1 & 6)
+      ========================================================= */}
+      {!isHallwayChapter &&
+        !isPaused &&
+        !showFinalLetter &&
+        !(gameState.chapter === 'proposal' && proposalStep === 'kneeling') && (
+          <CinematicSubtitles cue={storyCaptionCue} />
+        )}
+
+      {/* Subtle Done Pill when listening to 3D Witness in Studio */}
+      {gameState.chapter === 'investigation' && activeOverlay === 'witness' && selectedWitness && (
+        <div className="fixed bottom-28 left-1/2 -translate-x-1/2 z-30 pointer-events-auto flex items-center space-x-2">
+          <button
+            type="button"
+            onClick={() => {
+              soundFx.playKeypress();
+              setStoryCaptionCue(null);
+              setActiveOverlay('none');
+              setSelectedWitness(null);
+            }}
+            className="px-4 py-1.5 rounded-full bg-[#241812]/85 hover:bg-[#8b3a2b] text-[#faf6f0] border border-[#d4af37]/75 font-mono text-[11px] font-bold shadow-lg"
+          >
+            FINISH INTERVIEW (SAVED TO DESK)
+          </button>
+        </div>
+      )}
+
+      {/* =========================================================
+          ROOM MODALS (Desk Physical Folders, Scrapbook, Evidence Board)
       ========================================================= */}
       <AnimatePresence>
-        {(activeOverlay === 'witness' || activeOverlay === 'witness_desk') && (
+        {activeOverlay === 'witness_desk' && (
           <WitnessDialogueModal
-            mode={activeOverlay === 'witness_desk' ? 'desk' : 'witness'}
+            mode="desk"
             activeWitness={selectedWitness}
             interviewedIds={gameState.interviewedWitnessIds}
             onSelectWitness={(w) => setSelectedWitness(w)}
@@ -1002,172 +1286,6 @@ export const AdventureGamePage: React.FC = () => {
         )}
       </AnimatePresence>
 
-      {/* Casual Colleague Hint Modal (before puzzle solved) */}
-      {activeOverlay === 'colleague' && gameState.chapter === 'investigation' && (
-        <div className="fixed inset-x-4 bottom-8 sm:left-1/2 sm:-translate-x-1/2 sm:w-[540px] z-40">
-          <div className="p-6 rounded-3xl bg-[#fdfbf7] border-2 border-[#3f5b76] shadow-2xl space-y-4">
-            <div className="flex items-center justify-between text-xs font-mono font-bold text-[#3f5b76]">
-              <span>MYSTERY MAN (PARTNER)</span>
-              <span>{gameState.completedConnectionIds.length}/{EVIDENCE_CONNECTION_RULES.length} BOARD LINKS</span>
-            </div>
-            <p className="font-serif italic text-lg text-[#38261e]">
-              {gameState.puzzleSolved
-                ? '"Every connection on that corkboard fits together now!"'
-                : `"Check in with all ${WITNESS_NPCS.length} witnesses around the room (${gameState.interviewedWitnessIds.length}/${WITNESS_NPCS.length} interviewed so far) and flip through the Scrapbook on Area B—then connect the matching clues on the wall Evidence Board!"`}
-            </p>
-            <div className="flex justify-end space-x-2">
-              <button
-                type="button"
-                onClick={() => setActiveOverlay('none')}
-                className="px-5 py-2 rounded-full bg-[#3f5b76] text-white font-mono text-xs font-bold"
-              >
-                GOT IT
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* =========================================================
-          PART 4 TRIGGER: COLLEAGUE DISCOVERY DIALOGUE ("Wait... hold on.")
-      ========================================================= */}
-      {gameState.chapter === 'colleague_alert' && (
-        <div className="fixed inset-x-4 bottom-8 sm:left-1/2 sm:-translate-x-1/2 sm:w-[580px] z-40">
-          <motion.div
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            className="p-6 sm:p-7 rounded-3xl bg-[#fdfbf7] border-2 border-[#d4af37] shadow-2xl space-y-4"
-          >
-            <div className="text-xs font-mono font-bold text-[#8b3a2b] uppercase">
-              PARTNER (COLLEAGUE) // BREAKTHROUGH
-            </div>
-            <p className="font-serif text-xl sm:text-2xl text-[#38261e] italic leading-relaxed">
-              {colleagueAlertStep === 0
-                ? '"Wait... hold on. I think I know where she is."'
-                : '"Come on. We need to go."'}
-            </p>
-            <div className="flex justify-end">
-              {colleagueAlertStep === 0 ? (
-                <button
-                  type="button"
-                  onClick={() => {
-                    soundFx.playKeypress();
-                    setColleagueAlertStep(1);
-                  }}
-                  className="px-6 py-2.5 rounded-full bg-[#8b3a2b] hover:bg-[#722f22] text-[#faf6f0] font-mono text-xs font-bold flex items-center space-x-2"
-                >
-                  <span>NEXT</span>
-                  <ArrowRight className="w-4 h-4" />
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => {
-                    soundFx.playAccessGranted();
-                    setCarDialogueStep(0);
-                    setGameState((prev) => transitionChapterSafely(prev, 'car_cutscene'));
-                  }}
-                  className="px-6 py-2.5 rounded-full bg-[#8b3a2b] hover:bg-[#722f22] text-[#faf6f0] font-mono text-xs font-bold flex items-center space-x-2 shadow-md"
-                >
-                  <span>HEAD TO THE CAR</span>
-                  <ArrowRight className="w-4 h-4" />
-                </button>
-              )}
-            </div>
-          </motion.div>
-        </div>
-      )}
-
-      {/* =========================================================
-          PART 5: CAR JOURNEY CUTSCENE SUBTITLES
-      ========================================================= */}
-      {gameState.chapter === 'car_cutscene' && (
-        <div className="fixed inset-x-4 bottom-8 sm:left-1/2 sm:-translate-x-1/2 sm:w-[640px] z-30">
-          <motion.div
-            key={carDialogueStep}
-            initial={{ opacity: 0, y: 14 }}
-            animate={{ opacity: 1, y: 0 }}
-            className="p-6 rounded-3xl bg-[#2d2016]/90 backdrop-blur-md border border-[#d4af37]/60 text-[#faf6f0] shadow-2xl space-y-4"
-          >
-            <div className="flex items-center justify-between text-[11px] font-mono text-[#f5cf6e]">
-              <span>SCENIC COASTAL DRIVE // {CAR_JOURNEY_DIALOGUE[carDialogueStep]?.speaker.toUpperCase()}</span>
-              <span>LINE {carDialogueStep + 1} / {CAR_JOURNEY_DIALOGUE.length}</span>
-            </div>
-            <p className="font-serif italic text-lg sm:text-xl leading-relaxed">
-              "{CAR_JOURNEY_DIALOGUE[carDialogueStep]?.line}"
-            </p>
-            <div className="flex justify-end">
-              <button
-                type="button"
-                onClick={() => {
-                  soundFx.playKeypress();
-                  if (carDialogueStep < CAR_JOURNEY_DIALOGUE.length - 1) {
-                    setCarDialogueStep((s) => s + 1);
-                  } else {
-                    setRevealDialogueStep(0);
-                    setGameState((prev) => transitionChapterSafely(prev, 'identity_reveal'));
-                  }
-                }}
-                className="px-6 py-2 rounded-full bg-[#d4af37] hover:bg-[#e5c24f] text-[#2d2016] font-mono text-xs font-bold flex items-center space-x-2"
-              >
-                <span>
-                  {carDialogueStep < CAR_JOURNEY_DIALOGUE.length - 1
-                    ? 'CONTINUE DRIVE'
-                    : 'ARRIVE AT SCENIC OVERLOOK'}
-                </span>
-                <ArrowRight className="w-4 h-4" />
-              </button>
-            </div>
-          </motion.div>
-        </div>
-      )}
-
-      {/* =========================================================
-          PART 6: IDENTITY REVEAL DIALOGUE & BRIEF EXPLORATION BANNER
-      ========================================================= */}
-      {gameState.chapter === 'identity_reveal' && (
-        <div className="fixed inset-x-4 bottom-8 sm:left-1/2 sm:-translate-x-1/2 sm:w-[640px] z-30">
-          <motion.div
-            key={revealDialogueStep}
-            initial={{ opacity: 0, y: 14 }}
-            animate={{ opacity: 1, y: 0 }}
-            className="p-6 sm:p-7 rounded-3xl bg-[#fdfbf7]/95 backdrop-blur-md border-2 border-[#d4af37] text-[#38261e] shadow-2xl space-y-4"
-          >
-            <div className="flex items-center justify-between text-[11px] font-mono font-bold text-[#8b3a2b]">
-              <span className="flex items-center space-x-1.5">
-                <Sparkles className="w-4 h-4 text-[#d4af37]" />
-                <span>THE IDENTITY REVEAL // SCENIC OVERLOOK</span>
-              </span>
-              <span>{revealDialogueStep + 1} / {IDENTITY_REVEAL_DIALOGUE.length}</span>
-            </div>
-            <p className="font-serif italic text-lg sm:text-xl leading-relaxed">
-              "{IDENTITY_REVEAL_DIALOGUE[revealDialogueStep]?.line}"
-            </p>
-            <div className="flex justify-end">
-              <button
-                type="button"
-                onClick={() => {
-                  soundFx.playInspect();
-                  if (revealDialogueStep < IDENTITY_REVEAL_DIALOGUE.length - 1) {
-                    setRevealDialogueStep((s) => s + 1);
-                  } else {
-                    setGameState((prev) => transitionChapterSafely(prev, 'overlook_explore'));
-                  }
-                }}
-                className="px-6 py-2.5 rounded-full bg-[#8b3a2b] hover:bg-[#722f22] text-[#faf6f0] font-mono text-xs font-bold flex items-center space-x-2"
-              >
-                <span>
-                  {revealDialogueStep < IDENTITY_REVEAL_DIALOGUE.length - 1
-                    ? 'NEXT'
-                    : 'EXPLORE THE OVERLOOK'}
-                </span>
-                <ArrowRight className="w-4 h-4" />
-              </button>
-            </div>
-          </motion.div>
-        </div>
-      )}
-
       {gameState.chapter === 'overlook_explore' && (
         <div className="fixed top-20 left-1/2 -translate-x-1/2 z-20 px-5 py-2.5 rounded-full bg-[#fdfbf7]/95 border border-[#c5a059] shadow-lg flex items-center space-x-4">
           <span className="text-xs font-serif italic text-[#38261e]">
@@ -1184,150 +1302,42 @@ export const AdventureGamePage: React.FC = () => {
       )}
 
       {/* =========================================================
-          PART 7: THE PROPOSAL SCENE & ALL THREE RESPONSES
+          PHASE 2: THE PROPOSAL — ONLY "Will you be my girlfriend?" BOX
+          (NOT YET rotates 6 pickup lines via bottom subtitles & auto-loops!)
       ========================================================= */}
-      {gameState.chapter === 'proposal' && (
-        <div className="fixed inset-x-4 bottom-6 sm:bottom-8 sm:left-1/2 sm:-translate-x-1/2 sm:w-[640px] z-30">
-          <div className="p-6 sm:p-7 rounded-3xl bg-[#fdfbf7]/95 backdrop-blur-md border-2 border-[#d4af37] shadow-2xl space-y-5">
-            {proposalStep === 'walking' && (
-              <div className="text-center space-y-2 py-2">
-                <div className="text-xs font-mono font-bold text-[#8b3a2b] uppercase">
-                  ONE MORE THING...
-                </div>
-                <p className="font-serif italic text-lg text-[#38261e]">
-                  He walks slowly toward you, holding a fresh bouquet of wildflowers...
-                </p>
-              </div>
-            )}
-
-            {proposalStep === 'kneeling' && (
-              <div className="space-y-4">
-                <div className="flex items-center justify-between text-[11px] font-mono font-bold text-[#8b3a2b]">
-                  <span className="flex items-center space-x-1.5">
-                    <Heart className="w-4 h-4 fill-[#c25e5e] text-[#c25e5e]" />
-                    <span>PARTNER (ON ONE KNEE)</span>
-                  </span>
-                  <span>{proposalLineIdx + 1} / {PROPOSAL_INTRO_DIALOGUE.length}</span>
-                </div>
-
-                <p className="font-serif italic text-xl sm:text-2xl text-[#38261e] leading-relaxed">
-                  "{PROPOSAL_INTRO_DIALOGUE[proposalLineIdx]}"
-                </p>
-
-                {proposalLineIdx < PROPOSAL_INTRO_DIALOGUE.length - 1 ? (
-                  <div className="flex justify-end">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        soundFx.playKeypress();
-                        setProposalLineIdx((i) => i + 1);
-                      }}
-                      className="px-6 py-2.5 rounded-full bg-[#8b3a2b] text-[#faf6f0] font-mono text-xs font-bold flex items-center space-x-2"
-                    >
-                      <span>LISTEN</span>
-                      <ArrowRight className="w-4 h-4" />
-                    </button>
-                  </div>
-                ) : (
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2">
-                    <button
-                      type="button"
-                      onClick={handleProposalAccept}
-                      className="py-3 px-4 rounded-2xl bg-gradient-to-r from-[#d98a8c] to-[#8b3a2b] hover:brightness-110 text-white font-mono text-sm font-bold shadow-lg transition-all"
-                    >
-                      YES!
-                    </button>
-                    <button
-                      type="button"
-                      onClick={handleProposalNotYet}
-                      className="py-3 px-4 rounded-2xl bg-[#f5ede2] hover:bg-[#ebdccb] border-2 border-[#c5a059] text-[#38261e] font-mono text-sm font-bold transition-all"
-                    >
-                      NOT YET...
-                    </button>
-                    <button
-                      type="button"
-                      onClick={handleProposalDecline}
-                      className="py-3 px-4 rounded-2xl bg-[#fdfbf7] hover:bg-[#f0e6dc] border border-[#d8c8b4] text-[#6d5b52] font-mono text-sm font-bold transition-all"
-                    >
-                      NO.
-                    </button>
-                  </div>
-                )}
-              </div>
-            )}
-
-            {proposalStep === 'not_yet' && (
-              <div className="space-y-4">
-                <div className="text-[11px] font-mono font-bold text-[#8b3a2b] uppercase">
-                  ATTEMPT #{gameState.notYetCount} // PERSISTENCE LEVEL: MAX
-                </div>
-                <p className="font-serif italic text-xl text-[#38261e] leading-relaxed">
-                  "{notYetLine}"
-                </p>
-                <div className="flex flex-wrap justify-end gap-3">
-                  <button
-                    type="button"
-                    onClick={handleProposalDecline}
-                    className="px-4 py-2 rounded-full bg-[#fdfbf7] border border-[#d8c8b4] text-[#6d5b52] font-mono text-xs font-bold"
-                  >
-                    NO, THANK YOU.
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleProposalTryAgain}
-                    className="px-6 py-2.5 rounded-full bg-[#8b3a2b] hover:bg-[#722f22] text-[#faf6f0] font-mono text-xs font-bold flex items-center space-x-2 shadow-md"
-                  >
-                    <RotateCcw className="w-3.5 h-3.5" />
-                    <span>LET HIM ASK AGAIN</span>
-                  </button>
-                </div>
-              </div>
-            )}
-
-            {proposalStep === 'accepted' && (
-              <div className="space-y-4 text-center">
-                <div className="inline-flex items-center space-x-2 px-3 py-1 rounded-full bg-[#fae8e6] text-[#8b3a2b] text-xs font-mono font-bold">
-                  <Sparkles className="w-4 h-4 text-[#d4af37]" />
-                  <span>SHE SAID YES!</span>
-                </div>
-                <p className="font-serif italic text-xl text-[#38261e]">
-                  "Best birthday present I could ever ask for. Come on—let's go celebrate on our date!"
-                </p>
-                <button
-                  type="button"
-                  onClick={handleEnterDateScene}
-                  className="px-8 py-3 rounded-full bg-gradient-to-r from-[#d98a8c] to-[#8b3a2b] text-white font-mono text-xs sm:text-sm font-bold uppercase tracking-wider shadow-lg inline-flex items-center space-x-2"
-                >
-                  <span>GO ON OUR DATE</span>
-                  <ArrowRight className="w-4 h-4" />
-                </button>
-              </div>
-            )}
-          </div>
-        </div>
-      )}
-
-      {/* Kind, respectful NO response ending */}
-      {gameState.chapter === 'proposal_declined_ending' && !showFinalLetter && (
-        <div className="fixed inset-x-4 bottom-8 sm:left-1/2 sm:-translate-x-1/2 sm:w-[600px] z-30">
-          <div className="p-6 sm:p-7 rounded-3xl bg-[#fdfbf7] border-2 border-[#c5a059] shadow-2xl space-y-4">
-            <div className="text-xs font-mono font-bold text-[#8b3a2b]">
-              PARTNER // WITH WARMTH &amp; RESPECT
+      {gameState.chapter === 'proposal' && proposalStep === 'kneeling' && (
+        <div className="fixed inset-x-4 bottom-8 sm:left-1/2 sm:-translate-x-1/2 sm:w-[560px] z-30">
+          <div className="p-6 sm:p-7 rounded-3xl bg-[#fdfbf7]/95 backdrop-blur-md border-2 border-[#d4af37] shadow-2xl space-y-5 text-center">
+            <div className="inline-flex items-center space-x-1.5 text-[11px] font-mono font-bold text-[#8b3a2b]">
+              <Heart className="w-4 h-4 fill-[#c25e5e] text-[#c25e5e]" />
+              <span>MYSTERY MAN</span>
             </div>
-            <p className="font-serif italic text-lg sm:text-xl text-[#38261e] leading-relaxed">
-              "Thank you for being honest with me, Detective. No pressure at all—I'm just really grateful we shared this adventure, and today is still completely about celebrating you. Happy Birthday."
+
+            <p className="font-editorial text-2xl sm:text-3xl font-bold text-[#38261e]">
+              "Will you be my girlfriend?"
             </p>
-            <div className="flex justify-end">
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1">
               <button
                 type="button"
-                onClick={() => {
-                  soundFx.playInspect();
-                  setShowFinalLetter(true);
-                }}
-                className="px-6 py-2.5 rounded-full bg-[#8b3a2b] text-[#faf6f0] font-mono text-xs font-bold flex items-center space-x-2"
+                onClick={handleProposalAccept}
+                className="py-3 px-4 rounded-2xl bg-gradient-to-r from-[#d98a8c] to-[#8b3a2b] hover:brightness-110 text-white font-mono text-sm font-bold shadow-lg transition-all"
               >
-                <span>OPEN BIRTHDAY LETTER</span>
-                <ArrowRight className="w-4 h-4" />
+                YES
+              </button>
+              <button
+                type="button"
+                onClick={handleProposalNotYet}
+                className="py-3 px-4 rounded-2xl bg-[#f5ede2] hover:bg-[#ebdccb] border-2 border-[#c5a059] text-[#38261e] font-mono text-sm font-bold transition-all"
+              >
+                NOT YET
+              </button>
+              <button
+                type="button"
+                onClick={handleProposalDecline}
+                className="py-3 px-4 rounded-2xl bg-[#fdfbf7] hover:bg-[#f0e6dc] border border-[#d8c8b4] text-[#6d5b52] font-mono text-sm font-bold transition-all"
+              >
+                NO
               </button>
             </div>
           </div>
@@ -1335,95 +1345,58 @@ export const AdventureGamePage: React.FC = () => {
       )}
 
       {/* =========================================================
-          PART 8: THE DATE SCENE HUD & MOMENTS
+          PHASE 3: ROMANTIC DINNER WITH MOMOS — COMPACT INTERACTION PILLS
       ========================================================= */}
-      {gameState.chapter === 'date_scene' && !showFinalLetter && (
-        <div className="fixed inset-x-4 bottom-6 sm:bottom-8 sm:left-1/2 sm:-translate-x-1/2 sm:w-[640px] z-30">
-          <div className="p-6 rounded-3xl bg-[#fdfbf7]/95 backdrop-blur-md border-2 border-[#d4af37] shadow-2xl space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-mono font-bold text-[#8b3a2b]">
-              <span className="flex items-center space-x-1.5">
-                <Heart className="w-4 h-4 fill-[#c25e5e] text-[#c25e5e]" />
-                <span>OUR FIRST DATE // SEASIDE TERRACE DINNER</span>
-              </span>
-              <div className="flex space-x-1.5">
-                {(['walking', 'sitting', 'photo'] as DateStage[]).map((stage) => (
-                  <button
-                    key={stage}
-                    type="button"
-                    onClick={() => {
-                      soundFx.playKeypress();
-                      if (stage === 'photo') handleTakeDatePhoto();
-                      else setDateStage(stage);
-                    }}
-                    className={`px-2.5 py-1 rounded-full text-[10px] uppercase transition-colors ${dateStage === stage
-                      ? 'bg-[#8b3a2b] text-white'
-                      : 'bg-[#f5ede2] text-[#6d5b52] hover:text-[#38261e]'
-                      }`}
-                  >
-                    {stage === 'walking' ? 'WALK' : stage === 'sitting' ? 'DINNER' : 'PHOTO'}
-                  </button>
-                ))}
-              </div>
-            </div>
+      {gameState.chapter === 'date_scene' && !showFinalLetter && dateStage !== 'walking' && (
+        <div className="fixed bottom-28 inset-x-4 z-30 flex flex-wrap items-center justify-center gap-2.5 pointer-events-auto">
+          <button
+            type="button"
+            onClick={handleTasteMomo}
+            className="px-4 py-2 rounded-full bg-[#fdfbf7]/95 hover:bg-[#fff3e0] border border-[#d4af37] text-[#38261e] font-mono text-xs font-bold shadow-lg flex items-center space-x-1.5 transition-all"
+          >
+            <Utensils className="w-3.5 h-3.5 text-[#8b3a2b]" />
+            <span>{momoTasted ? 'TASTE ANOTHER MOMO' : 'TASTE A MOMO'}</span>
+          </button>
 
-            <p className="font-serif italic text-lg sm:text-xl text-[#38261e]">
-              "{DATE_SCENE_DIALOGUE[dateDialogueIdx]?.line}"
-            </p>
+          <button
+            type="button"
+            onClick={handleTakeDatePhoto}
+            className="px-4 py-2 rounded-full bg-[#8b3a2b] hover:bg-[#722f22] text-[#faf6f0] border border-[#d4af37] font-mono text-xs font-bold shadow-lg flex items-center space-x-1.5 transition-all"
+          >
+            <Camera className="w-3.5 h-3.5 text-[#ffe082]" />
+            <span>{dateStage === 'photo' ? 'SNAP ANOTHER PHOTO' : 'TAKE FIRST DATE PHOTO'}</span>
+          </button>
 
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              {dateStage !== 'photo' ? (
-                <button
-                  type="button"
-                  onClick={() => {
-                    soundFx.playKeypress();
-                    if (dateStage === 'walking') {
-                      setDateStage('sitting');
-                      setDateDialogueIdx(1);
-                    } else {
-                      setDateDialogueIdx(2);
-                      handleTakeDatePhoto();
-                    }
-                  }}
-                  className="px-6 py-2.5 rounded-full bg-[#8b3a2b] hover:bg-[#722f22] text-[#faf6f0] font-mono text-xs font-bold flex items-center space-x-2"
-                >
-                  {dateStage === 'walking' ? (
-                    <>
-                      <span>SIT FOR DINNER</span>
-                      <ArrowRight className="w-4 h-4" />
-                    </>
-                  ) : (
-                    <>
-                      <Camera className="w-4 h-4" />
-                      <span>TAKE FIRST DATE PHOTO</span>
-                    </>
-                  )}
-                </button>
-              ) : (
-                <div className="flex flex-wrap items-center gap-3 w-full justify-between">
-                  <button
-                    type="button"
-                    onClick={handleTakeDatePhoto}
-                    className="px-4 py-2 rounded-full bg-[#f5ede2] border border-[#c5a059] text-[#38261e] font-mono text-xs font-bold flex items-center space-x-1.5"
-                  >
-                    <Camera className="w-3.5 h-3.5" />
-                    <span>SNAP ANOTHER PHOTO</span>
-                  </button>
+          {gameState.datePhotoTaken && (
+            <button
+              type="button"
+              onClick={handleEnterClubFromDinner}
+              className="px-5 py-2 rounded-full bg-gradient-to-r from-[#d98a8c] to-[#8b3a2b] text-white font-mono text-xs font-bold shadow-xl flex items-center space-x-1.5 animate-pulse"
+            >
+              <Sparkles className="w-3.5 h-3.5 text-[#ffe082]" />
+              <span>GO TO CLUB CELEBRATION</span>
+              <ArrowRight className="w-3.5 h-3.5" />
+            </button>
+          )}
+        </div>
+      )}
 
-                  <button
-                    type="button"
-                    onClick={() => {
-                      soundFx.playCelebration();
-                      setShowFinalLetter(true);
-                    }}
-                    className="px-6 py-2.5 rounded-full bg-gradient-to-r from-[#d98a8c] to-[#8b3a2b] text-white font-mono text-xs font-bold flex items-center space-x-2 shadow-lg"
-                  >
-                    <Sparkles className="w-4 h-4 text-[#ffe082]" />
-                    <span>OPEN FINAL BIRTHDAY LETTER &amp; GALLERY</span>
-                  </button>
-                </div>
-              )}
-            </div>
-          </div>
+      {/* =========================================================
+          PHASE 4 & 5: NIGHTCLUB CELEBRATION ACTION PILLS
+      ========================================================= */}
+      {gameState.chapter === 'club_celebration' && !showFinalLetter && (
+        <div className="fixed bottom-36 inset-x-4 z-30 flex flex-wrap items-center justify-center gap-3 pointer-events-auto">
+          <button
+            type="button"
+            onClick={() => {
+              soundFx.playCelebration();
+              setShowFinalLetter(true);
+            }}
+            className="px-6 py-2.5 rounded-full bg-gradient-to-r from-[#ff77c8] via-[#b57bff] to-[#64d2ff] hover:brightness-110 text-[#1d133b] font-mono text-xs sm:text-sm font-black uppercase tracking-wider shadow-2xl flex items-center space-x-2"
+          >
+            <Sparkles className="w-4 h-4" />
+            <span>OPEN BIRTHDAY LETTER &amp; GALLERY</span>
+          </button>
         </div>
       )}
 

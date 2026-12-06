@@ -82,7 +82,7 @@ export const FinalBirthdayOverlay: React.FC<FinalBirthdayOverlayProps> = ({
             <h3 className="font-editorial text-xl font-bold text-[#38261e] flex items-center space-x-2">
               <Sparkles className="w-5 h-5 text-[#d4af37]" />
               <span>
-                {acceptedProposal ? 'Date & Birthday Keepsake Gallery' : 'Birthday Keepsake Gallery'}
+                {acceptedProposal ? 'Date, Momos & Club Keepsake Gallery' : 'Friends & Birthday Keepsake Gallery'}
               </span>
             </h3>
             {datePhotoTaken && acceptedProposal && (
@@ -142,7 +142,7 @@ export const FinalBirthdayOverlay: React.FC<FinalBirthdayOverlayProps> = ({
             }}
             className="px-6 py-2.5 rounded-full bg-[#8b3a2b] hover:bg-[#722f22] text-[#faf6f0] font-mono text-xs font-bold uppercase tracking-wider shadow-md"
           >
-            {acceptedProposal ? 'STAY ON DATE SCENE' : 'CLOSE LETTER'}
+            {acceptedProposal ? 'RETURN TO CLUB PARTY' : 'CLOSE LETTER'}
           </button>
         </div>
       </motion.div>

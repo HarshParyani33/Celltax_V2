@@ -374,100 +374,131 @@ async function runVerification() {
     await clickButtonContaining('CONTINUE STORY');
     await wait(500);
 
-    console.log('8. Verifying Colleague alert dialogue...');
+    console.log('8. Verifying Breakthrough captions auto-progressing into Car Scene (no Next dialog)...');
     const line1 = await evalInBrowser(`document.body.innerText.includes("Wait... hold on. I think I know where she is.")`);
     if (!line1) throw new Error('Colleague alert line 1 missing');
-    await clickButtonContaining('NEXT');
-    await wait(400);
-    const line2 = await evalInBrowser(`document.body.innerText.includes("Come on. We need to go.")`);
-    if (!line2) throw new Error('Colleague alert line 2 missing');
+    await clickButtonContaining('SKIP SCENE');
+    await wait(650);
 
-    console.log('9. Testing Car Journey Cutscene...');
-    await clickButtonContaining('HEAD TO THE CAR');
-    await wait(1400);
+    console.log('9. Testing Car Journey Cutscene (captions only, zero dialogue box or Next button)...');
+    const hasCarNext = await evalInBrowser(`Array.from(document.querySelectorAll('button')).some(b => /\\bNEXT\\b|CONTINUE DRIVE/i.test(b.textContent || ''))`);
+    if (hasCarNext) throw new Error('Car journey must use captions only with zero dialogue Next buttons');
+    const hasCarSub = await evalInBrowser(`document.body.innerText.includes("Six witnesses")`);
+    if (!hasCarSub) throw new Error('Car journey bottom caption did not appear');
     await saveShot('16_3d_car_cutscene.png');
-    for (let i = 0; i < 3; i++) {
-      await clickButtonContaining('CONTINUE DRIVE');
-      await wait(600);
-    }
-    await clickButtonContaining('ARRIVE AT SCENIC OVERLOOK');
-    await wait(1200);
-
-    console.log('10. Testing Identity Reveal & Overlook Exploration...');
-    await saveShot('17_3d_identity_reveal.png');
-    for (let i = 0; i < 3; i++) {
-      await clickButtonContaining('NEXT');
-      await wait(500);
-    }
-    await clickButtonContaining('EXPLORE THE OVERLOOK');
+    await clickButtonContaining('SKIP SCENE');
     await wait(700);
 
-    console.log('11. Testing Proposal Scene (Walking -> Kneeling -> NOT YET -> YES!)...');
+    console.log('10. Testing Identity Reveal captions & Overlook Exploration...');
+    await saveShot('17_3d_identity_reveal.png');
+    await clickButtonContaining('SKIP SCENE');
+    await wait(700);
+
+    console.log('11. Testing Proposal Scene: "Will you be my girlfriend?" + 6-line NOT YET loop...');
     await clickButtonContaining('APPROACH PARTNER');
-    // Wait for colleague walk animation to arrive & kneel
+    // Wait for colleague walk animation to arrive & kneel directly onto question
     await wait(3200);
-    for (let i = 0; i < 2; i++) {
-      await clickButtonContaining('LISTEN');
-      await wait(400);
-    }
+    const hasProposalQ = await evalInBrowser(`document.body.innerText.includes("Will you be my girlfriend?")`);
+    if (!hasProposalQ) throw new Error('Expected exact question "Will you be my girlfriend?"');
     await saveShot('18_3d_proposal_kneeling.png');
 
-    // Test humorous NOT YET response
-    await clickButtonContaining('NOT YET...');
-    await wait(500);
-    const hasNotYet = await evalInBrowser(`document.body.innerText.includes("Fair enough")`);
-    if (!hasNotYet) throw new Error('NOT YET humorous response missing');
-
-    // Ask again & accept YES!
-    await clickButtonContaining('LET HIM ASK AGAIN');
-    await wait(3200);
-    for (let i = 0; i < 2; i++) {
-      await clickButtonContaining('LISTEN');
-      await wait(350);
+    // Test recurring NOT YET pickup loop (3 clicks, no Ask again modal, no repeat, auto-returns to question)
+    const seenPickups = [];
+    for (let attempt = 1; attempt <= 3; attempt++) {
+      await clickButtonContaining('NOT YET');
+      await wait(450);
+      const hasForbiddenModal = await evalInBrowser(`document.body.innerText.includes("LET HIM ASK AGAIN") || document.body.innerText.includes("Try again")`);
+      if (hasForbiddenModal) throw new Error('NOT YET must NOT open an extra confirmation/retry dialog box');
+      const pickupText = await evalInBrowser(`document.querySelector('[aria-live="polite"] p')?.textContent || ''`);
+      if (!pickupText) throw new Error(`Expected bottom pickup line caption on NOT YET #${attempt}`);
+      if (seenPickups.length > 0 && seenPickups[seenPickups.length - 1] === pickupText) {
+        throw new Error(`Pickup line repeated consecutively: ${pickupText}`);
+      }
+      seenPickups.push(pickupText);
+      if (attempt === 1) {
+        await saveShot('18b_proposal_not_yet_pickup.png');
+      }
+      await wait(2500);
+      const returnedToQ = await evalInBrowser(`document.body.innerText.includes("Will you be my girlfriend?")`);
+      if (!returnedToQ) throw new Error(`Proposal question did not return naturally after NOT YET #${attempt}`);
     }
-    await clickButtonContaining('YES!');
-    await wait(800);
-    const hasAccepted = await evalInBrowser(`document.body.innerText.includes("SHE SAID YES")`);
-    if (!hasAccepted) throw new Error('YES! acceptance state missing');
+    console.log('  -> Rotated pickup lines cleanly:', seenPickups);
 
-    console.log('12. Testing Romantic Seaside Dinner Date Scene & Final Birthday Letter...');
-    await clickButtonContaining('GO ON OUR DATE');
-    await wait(1400);
-    await saveShot('19_dinner_walking.png');
+    // Select YES after multiple NOT YET attempts!
+    await evalInBrowser(`(() => {
+      const btn = Array.from(document.querySelectorAll('button')).find(b => b.textContent.trim() === 'YES');
+      if (!btn) throw new Error('YES button missing');
+      btn.click();
+    })()`);
+    await wait(2900);
 
-    await clickButtonContaining('SIT FOR DINNER');
-    await wait(1400);
+    console.log('12. Testing Romantic Seaside Dinner Date + Momos Plate + Photo + YES Club Ending...');
+    await wait(2700); // auto-settles from walking to seated candlelit dinner with momos
     await saveShot('20_dinner_seated.png');
 
+    await clickButtonContaining('TASTE A MOMO');
+    await wait(450);
+    const hasMomoComment = await evalInBrowser(`document.body.innerText.includes("forget your favourite")`);
+    if (!hasMomoComment) throw new Error('Momo interaction caption did not appear');
+    await saveShot('20b_dinner_momo_comment.png');
+
     await clickButtonContaining('TAKE FIRST DATE PHOTO');
-    await wait(1100);
+    await wait(900);
     await saveShot('21_dinner_photo.png');
 
-    await clickButtonContaining('OPEN FINAL BIRTHDAY LETTER');
+    await clickButtonContaining('GO TO CLUB CELEBRATION');
+    await wait(2300); // Girl walks onto dance floor with Mystery Man + all 6 friends
+    const yesClubState = await evalInBrowser(`window.__CLUB_DEBUG__`);
+    console.log('  -> YES Club state:', yesClubState);
+    if (!yesClubState || !yesClubState.hasMysteryMan || yesClubState.characterCount !== 8) {
+      throw new Error(`Expected Mystery Man + Girl + 6 friends in YES Club ending, got ${JSON.stringify(yesClubState)}`);
+    }
+    await saveShot('28_club_yes_ending.png');
+
+    await clickButtonContaining('OPEN BIRTHDAY LETTER');
     await wait(600);
     const hasLetter = await evalInBrowser(`document.body.innerText.includes("To My Favorite Detective")`);
-    if (!hasLetter) throw new Error('Final Birthday Letter failed to open');
+    if (!hasLetter) throw new Error('Final Birthday Letter failed to open in YES Club ending');
     await saveShot('22_final_birthday_letter.png');
 
-    console.log('13. Verifying respectful NO proposal branch and top-HUD RESTART button...');
+    console.log('13. Verifying respectful NO Ending (direct to Club, NO dinner, Mystery Man ABSENT)...');
     await evalInBrowser(`(() => {
       const saved = JSON.parse(window.localStorage.getItem('celltax_3d_adventure_progression_v2') || '{}');
       saved.chapter = 'overlook_explore';
       saved.proposalOutcome = 'pending';
+      saved.endingOutcome = 'pending';
+      saved.dinnerCompleted = false;
+      saved.datePhotoTaken = false;
+      saved.clubReached = false;
       window.localStorage.setItem('celltax_3d_adventure_progression_v2', JSON.stringify(saved));
     })()`);
     await cdpSend('Page.reload');
     await wait(2000);
     await clickButtonContaining('APPROACH PARTNER');
     await wait(3200);
-    for (let i = 0; i < 2; i++) {
-      await clickButtonContaining('LISTEN');
-      await wait(350);
-    }
-    await clickButtonContaining('NO.');
+    await evalInBrowser(`(() => {
+      const btn = Array.from(document.querySelectorAll('button')).find(b => b.textContent.trim() === 'NO');
+      if (!btn) throw new Error('NO button missing');
+      btn.click();
+    })()`);
     await wait(500);
-    const hasDeclined = await evalInBrowser(`document.body.innerText.includes("WITH WARMTH & RESPECT")`);
-    if (!hasDeclined) throw new Error('Respectful NO proposal branch failed to render');
+    const hasDeclinedCap = await evalInBrowser(`document.body.innerText.includes("No pressure at all")`);
+    if (!hasDeclinedCap) throw new Error('Respectful NO bottom caption failed to render');
+    await wait(5200); // direct transition to NO Club ending + girl enters dance floor cleanly
+
+    const noClubState = await evalInBrowser(`window.__CLUB_DEBUG__`);
+    console.log('  -> NO Club state:', noClubState);
+    if (!noClubState || noClubState.hasMysteryMan !== false || noClubState.characterCount !== 7) {
+      throw new Error(`Mystery Man must be completely ABSENT in NO Club ending! got ${JSON.stringify(noClubState)}`);
+    }
+    await saveShot('29_club_no_ending.png');
+
+    await clickButtonContaining('OPEN BIRTHDAY LETTER');
+    await wait(500);
+    const hasNoLetter = await evalInBrowser(`document.body.innerText.includes("Friends & Birthday Keepsake Gallery")`);
+    if (!hasNoLetter) throw new Error('Birthday gallery failed to open in NO Club ending');
+    await clickButtonContaining('CLOSE LETTER');
+    await wait(300);
 
     // Verify top-HUD RESTART immediately replays cinematic hallway opening + SKIP INTRO works cleanly
     await evalInBrowser(`document.querySelector('button[aria-label="Restart adventure from beginning"]').click()`);

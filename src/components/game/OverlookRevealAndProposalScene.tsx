@@ -73,7 +73,10 @@ export const OverlookRevealAndProposalScene: React.FC<OverlookRevealAndProposalS
     []
   );
 
-  // Reset colleague start pos whenever walking step begins
+  const [notYetSubPhase, setNotYetSubPhase] = React.useState<'stand' | 'playful'>('stand');
+  const playerGroupRef = useRef<THREE.Group>(null);
+
+  // Reset colleague start pos only on initial walking approach from the arch
   React.useEffect(() => {
     if (mode === 'proposal' && proposalStep === 'walking') {
       colleaguePos.current.set(2.4, 0, -3.6);
@@ -83,6 +86,17 @@ export const OverlookRevealAndProposalScene: React.FC<OverlookRevealAndProposalS
       }
     }
   }, [mode, proposalStep]);
+
+  // Brief natural stand-up -> playful reaction during recurring NOT YET loop
+  React.useEffect(() => {
+    if (proposalStep !== 'not_yet') {
+      setNotYetSubPhase('stand');
+      return;
+    }
+    setNotYetSubPhase('stand');
+    const id = window.setTimeout(() => setNotYetSubPhase('playful'), 520);
+    return () => window.clearTimeout(id);
+  }, [proposalStep]);
 
   useFrame((state, rawDelta) => {
     const delta = Math.min(rawDelta, 0.05);
@@ -121,13 +135,33 @@ export const OverlookRevealAndProposalScene: React.FC<OverlookRevealAndProposalS
           }
         }
       } else if (colleagueGroupRef.current) {
-        colleagueGroupRef.current.position.set(stopTargetX, 0, stopTargetZ);
+        // After accepted, step slightly closer beside her for happy bouquet handover/celebration
+        const acceptOffsetZ = proposalStep === 'accepted' ? -1.05 : stopTargetZ;
+        colleagueGroupRef.current.position.x = THREE.MathUtils.lerp(
+          colleagueGroupRef.current.position.x,
+          stopTargetX,
+          Math.min(1, delta * 4.5)
+        );
+        colleagueGroupRef.current.position.z = THREE.MathUtils.lerp(
+          colleagueGroupRef.current.position.z,
+          acceptOffsetZ,
+          Math.min(1, delta * 4.5)
+        );
         colleagueGroupRef.current.rotation.y = 0;
+      }
+
+      if (playerGroupRef.current) {
+        const targetPz = proposalStep === 'accepted' ? -0.15 : 0.3;
+        playerGroupRef.current.position.z = THREE.MathUtils.lerp(
+          playerGroupRef.current.position.z,
+          targetPz,
+          Math.min(1, delta * 4.0)
+        );
       }
 
       // Romantic medium two-shot framing both characters clearly with twilight ocean horizon behind
       const camPos: [number, number, number] =
-        proposalStep === 'kneeling' ? [2.15, 1.48, 1.38] : [2.55, 1.85, 1.65];
+        proposalStep === 'kneeling' ? [2.15, 1.48, 1.38] : [2.5, 1.82, 1.62];
       camTarget.current.set(...camPos);
       lookTarget.current.set(0, 1.08, -1.55);
       camera.position.lerp(camTarget.current, Math.min(1, delta * 3.2));
@@ -153,17 +187,19 @@ export const OverlookRevealAndProposalScene: React.FC<OverlookRevealAndProposalS
     } else if (proposalStep === 'accepted') {
       colleagueAnim = 'celebrate';
       colleagueProp = 'none';
-      playerAnim = 'celebrate';
+      playerAnim = 'dance_bounce';
       playerProp = useAltBouquet ? 'alt_bouquet' : 'bouquet';
     } else if (proposalStep === 'not_yet') {
-      colleagueAnim = 'talk';
+      colleagueAnim = notYetSubPhase === 'stand' ? 'stand_up' : 'talk';
       colleagueProp = useAltBouquet ? 'alt_bouquet' : 'bouquet';
+      playerAnim = 'idle';
     } else if (proposalStep === 'declined') {
-      colleagueAnim = 'talk';
+      colleagueAnim = 'stand_up';
       colleagueProp = 'none';
     }
   } else if (mode === 'proposal_declined_ending') {
     colleagueAnim = 'wave';
+    colleagueProp = 'none';
     playerAnim = 'idle';
   }
 
@@ -274,6 +310,7 @@ export const OverlookRevealAndProposalScene: React.FC<OverlookRevealAndProposalS
         <>
           {/* Investigator (You) */}
           <group
+            ref={playerGroupRef}
             position={mode === 'identity_reveal' ? [0.7, 0, -0.8] : [0, 0, 0.3]}
             rotation={[0, mode === 'identity_reveal' ? -Math.PI * 0.78 : Math.PI, 0]}
           >

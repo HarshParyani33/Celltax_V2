@@ -9,6 +9,8 @@ export type DateStage = 'walking' | 'sitting' | 'photo';
 
 interface DateSceneProps {
   dateStage: DateStage;
+  momoTasted?: boolean;
+  onTasteMomo?: () => void;
 }
 
 const DiningChair: React.FC<{
@@ -55,7 +57,11 @@ const DiningChair: React.FC<{
   </group>
 );
 
-export const DateScene: React.FC<DateSceneProps> = ({ dateStage }) => {
+export const DateScene: React.FC<DateSceneProps> = ({
+  dateStage,
+  momoTasted = false,
+  onTasteMomo,
+}) => {
   const { camera } = useThree();
   const walkPairRef = useRef<THREE.Group>(null);
   const candleLightRef = useRef<THREE.PointLight>(null);
@@ -230,33 +236,117 @@ export const DateScene: React.FC<DateSceneProps> = ({ dateStage }) => {
           </group>
         ))}
 
-        {/* Small Delicate Low Floral Centerpiece (keeps faces completely unobstructed!) */}
-        <group position={[0, 0.805, -0.16]}>
+        {/* Delicate Low Floral Centerpiece shifted slightly toward back edge so momos sit front-center */}
+        <group position={[0, 0.805, -0.28]}>
           <mesh position={[0, 0.045, 0]} castShadow>
-            <cylinderGeometry args={[0.095, 0.075, 0.09, 12]} />
+            <cylinderGeometry args={[0.09, 0.072, 0.085, 12]} />
             <meshStandardMaterial color="#fff9f2" roughness={0.45} />
           </mesh>
-          <mesh position={[0, 0.105, 0]}>
-            <dodecahedronGeometry args={[0.11, 0]} />
+          <mesh position={[0, 0.1, 0]}>
+            <dodecahedronGeometry args={[0.1, 0]} />
             <meshStandardMaterial color="#507352" roughness={0.85} />
           </mesh>
           {[
-            { p: [-0.04, 0.145, 0.03] as const, c: '#ea7594' },
-            { p: [0.045, 0.14, 0.02] as const, c: '#fbd1c6' },
-            { p: [0.0, 0.16, -0.02] as const, c: '#f293ab' },
+            { p: [-0.04, 0.138, 0.03] as const, c: '#ea7594' },
+            { p: [0.045, 0.134, 0.02] as const, c: '#fbd1c6' },
+            { p: [0.0, 0.15, -0.02] as const, c: '#f293ab' },
           ].map((fl, fIdx) => (
             <mesh key={fIdx} position={fl.p}>
-              <dodecahedronGeometry args={[0.048, 0]} />
+              <dodecahedronGeometry args={[0.046, 0]} />
               <meshStandardMaterial color={fl.c} roughness={0.55} />
             </mesh>
           ))}
         </group>
 
-        {/* Three Warm Glowing Dinner Candles Casting Candlelight */}
+        {/* =========================================================
+            STEAMIN' PLATE OF MOMOS + RED CHUTNEY + MAYO BOWLS
+            Prominently centered between both characters
+        ========================================================= */}
+        <group
+          position={[0, 0.805, 0.2]}
+          name="dinnerMomosPlatter"
+          onClick={(e) => {
+            if (dateStage !== 'walking' && onTasteMomo) {
+              e.stopPropagation();
+              onTasteMomo();
+            }
+          }}
+          onPointerOver={() => {
+            if (dateStage !== 'walking' && onTasteMomo) {
+              document.body.style.cursor = 'pointer';
+            }
+          }}
+          onPointerOut={() => {
+            document.body.style.cursor = 'auto';
+          }}
+        >
+          {/* Glazed Ceramic Serving Platter */}
+          <mesh position={[0, 0.012, 0]} castShadow receiveShadow>
+            <cylinderGeometry args={[0.21, 0.175, 0.022, 22]} />
+            <meshStandardMaterial color="#fffaf2" roughness={0.32} />
+          </mesh>
+          <mesh position={[0, 0.02, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+            <ringGeometry args={[0.172, 0.195, 22]} />
+            <meshStandardMaterial color="#d47d66" roughness={0.4} />
+          </mesh>
+
+          {/* Six Plump Steamed Momos Arranged Neatly on the Platter */}
+          {[
+            [0.0, 0.0, 0.0],
+            [-0.088, 0.0, -0.045],
+            [0.088, 0.0, -0.045],
+            [-0.092, 0.0, 0.06],
+            [0.092, 0.0, 0.06],
+            [0.0, 0.0, 0.098],
+          ].map(([mx, , mz], mIdx) => {
+            // One momo is picked up while tasting
+            if (momoTasted && mIdx === 5) return null;
+            return (
+              <group key={mIdx} position={[mx, 0.046, mz]}>
+                {/* Soft pleated dumpling body */}
+                <mesh scale={[1.15, 0.82, 1.1]} castShadow>
+                  <sphereGeometry args={[0.038, 12, 10]} />
+                  <meshStandardMaterial color="#f7efe1" roughness={0.5} />
+                </mesh>
+                {/* Pleated top pinch */}
+                <mesh position={[0, 0.032, 0]} castShadow>
+                  <coneGeometry args={[0.019, 0.022, 7]} />
+                  <meshStandardMaterial color="#efe1ca" roughness={0.58} />
+                </mesh>
+              </group>
+            );
+          })}
+
+          {/* Small Ceramic Bowl of Red Spicy Chutney (Left Front) */}
+          <group position={[-0.21, 0.022, 0.14]}>
+            <mesh castShadow receiveShadow>
+              <cylinderGeometry args={[0.062, 0.044, 0.044, 14]} />
+              <meshStandardMaterial color="#f9f3ea" roughness={0.35} />
+            </mesh>
+            <mesh position={[0, 0.014, 0]}>
+              <cylinderGeometry args={[0.052, 0.048, 0.014, 14]} />
+              <meshStandardMaterial color="#c92a2a" roughness={0.22} />
+            </mesh>
+          </group>
+
+          {/* Small Ceramic Bowl of Creamy Mayonnaise / Garlic Dip (Right Front) */}
+          <group position={[0.21, 0.022, 0.14]}>
+            <mesh castShadow receiveShadow>
+              <cylinderGeometry args={[0.062, 0.044, 0.044, 14]} />
+              <meshStandardMaterial color="#f9f3ea" roughness={0.35} />
+            </mesh>
+            <mesh position={[0, 0.014, 0]}>
+              <cylinderGeometry args={[0.052, 0.048, 0.014, 14]} />
+              <meshStandardMaterial color="#fff8df" roughness={0.28} />
+            </mesh>
+          </group>
+        </group>
+
+        {/* Three Warm Glowing Dinner Candles flanking Back Behind Platter */}
         {[
-          { x: -0.12, z: 0.05, h: 0.14 },
-          { x: 0.0, z: 0.11, h: 0.18 },
-          { x: 0.12, z: 0.05, h: 0.12 },
+          { x: -0.2, z: -0.16, h: 0.13 },
+          { x: 0.0, z: -0.1, h: 0.16 },
+          { x: 0.2, z: -0.16, h: 0.11 },
         ].map((c, idx) => (
           <group key={idx} position={[c.x, 0.805, c.z]}>
             <mesh position={[0, 0.012, 0]}>
@@ -328,7 +418,7 @@ export const DateScene: React.FC<DateSceneProps> = ({ dateStage }) => {
             <Character
               modelPath="/models/characters/player_investigator.glb"
               characterVariation="boy_formal_suit"
-              animationState="sit"
+              animationState={momoTasted && dateStage === 'sitting' ? 'talk' : 'sit'}
               heldProp={dateStage === 'photo' ? 'camera' : 'none'}
             />
           </group>
@@ -338,7 +428,7 @@ export const DateScene: React.FC<DateSceneProps> = ({ dateStage }) => {
               modelPath="/models/characters/player_investigator.glb"
               characterVariation="girl_prom_dress"
               animationState="sit"
-              heldProp={dateStage === 'photo' ? 'bouquet' : 'none'}
+              heldProp={dateStage === 'photo' ? 'bouquet' : momoTasted ? 'momo' : 'none'}
             />
           </group>
         </group>

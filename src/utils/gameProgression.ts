@@ -17,11 +17,12 @@ export const REQUIRED_WITNESS_IDS = [
 export const GAME_STORAGE_KEY = 'celltax_3d_adventure_progression_v2';
 
 export const NOT_YET_RESPONSES: string[] = [
-  "Okay. Fair enough. I'll ask again.",
-  "Interesting. I have prepared another speech.",
-  "I've come back with a different bouquet. Surely this changes things?",
-  "I have tried several approaches. I may need a new strategy.",
-  "At this point, even Dormammu would appreciate my persistence.",
+  "Okay, but have you considered how good we'd look together?",
+  "I'll admit, I wasn't prepared for a second attempt. But here we are.",
+  "I brought a bouquet. Surely that earns me at least one reconsideration?",
+  "I can wait. I've already rehearsed this speech approximately seventeen times.",
+  "What if I promise to share my momos?",
+  "Alright, one more try. I've got unlimited determination and a slightly wilting bouquet.",
 ];
 
 export function createInitialGameState(): GameProgressionState {
@@ -35,7 +36,13 @@ export function createInitialGameState(): GameProgressionState {
     proposalOutcome: 'pending',
     notYetCount: 0,
     lastNotYetIndex: null,
+    notYetDeck: [],
+    currentPickupLineIndex: null,
+    dinnerCompleted: false,
     datePhotoTaken: false,
+    clubReached: false,
+    endingOutcome: 'pending',
+    finalGalleryUnlocked: false,
   };
 }
 
@@ -105,6 +112,27 @@ export function evaluateEvidenceConnection(
  * Advances sequentially through NOT_YET_RESPONSES on the first pass (0..4),
  * then cycles through variations without repeating the immediately previous line.
  */
+function buildShuffledPickupDeck(
+  total: number,
+  avoidFirstIndex: number | null,
+  randomFn: () => number
+): number[] {
+  const deck = Array.from({ length: total }, (_, i) => i);
+  for (let i = deck.length - 1; i > 0; i--) {
+    const r = Math.max(0, Math.min(0.999999, randomFn()));
+    const j = Math.floor(r * (i + 1));
+    [deck[i], deck[j]] = [deck[j], deck[i]];
+  }
+  if (avoidFirstIndex !== null && deck.length > 1 && deck[0] === avoidFirstIndex) {
+    [deck[0], deck[1]] = [deck[1], deck[0]];
+  }
+  return deck;
+}
+
+/**
+ * Shuffles through all 6 pickup lines without repeating the immediate previous line,
+ * reshuffling cleanly after all 6 have played and never triggering an ending.
+ */
 export function advanceNotYetResponse(
   state: GameProgressionState,
   randomFn: () => number = Math.random
@@ -114,28 +142,34 @@ export function advanceNotYetResponse(
   nextState: GameProgressionState;
 } {
   const total = NOT_YET_RESPONSES.length;
-  let nextIndex: number;
+  let deck = Array.isArray(state.notYetDeck)
+    ? state.notYetDeck.filter((idx) => Number.isInteger(idx) && idx >= 0 && idx < total)
+    : [];
 
-  if (state.notYetCount < total) {
-    nextIndex = state.notYetCount;
-  } else {
-    // Pick any index other than lastNotYetIndex
-    const candidates = Array.from({ length: total }, (_, i) => i).filter(
-      (i) => i !== state.lastNotYetIndex
-    );
-    const pick = Math.floor(Math.max(0, Math.min(0.999999, randomFn())) * candidates.length);
-    nextIndex = candidates[pick];
+  if (deck.length === 0) {
+    deck = buildShuffledPickupDeck(total, state.lastNotYetIndex, randomFn);
+  }
+
+  let [nextIndex, ...restDeck] = deck;
+  if (nextIndex === state.lastNotYetIndex && restDeck.length > 0) {
+    const swapped = restDeck[0];
+    restDeck = [nextIndex, ...restDeck.slice(1)];
+    nextIndex = swapped;
   }
 
   const nextCount = state.notYetCount + 1;
 
   return {
     line: NOT_YET_RESPONSES[nextIndex],
-    useAltBouquet: nextCount >= 3 && nextIndex % 2 === 0,
+    useAltBouquet: nextCount >= 2 && nextIndex % 2 === 1,
     nextState: {
       ...state,
+      proposalOutcome: 'pending',
+      endingOutcome: 'pending',
       notYetCount: nextCount,
       lastNotYetIndex: nextIndex,
+      notYetDeck: restDeck,
+      currentPickupLineIndex: nextIndex,
     },
   };
 }
@@ -163,6 +197,7 @@ export function transitionChapterSafely(
     'proposal',
     'proposal_declined_ending',
     'date_scene',
+    'club_celebration',
   ];
 
   if (gatedChapters.includes(targetChapter) && !canAccessFinalReveal(state)) {
@@ -170,6 +205,23 @@ export function transitionChapterSafely(
   }
 
   if (targetChapter === 'date_scene' && state.proposalOutcome !== 'accepted') {
+    return state;
+  }
+
+  if (targetChapter === 'club_celebration') {
+    if (state.proposalOutcome === 'pending') {
+      return state;
+    }
+    return {
+      ...state,
+      chapter: 'club_celebration',
+      clubReached: true,
+      finalGalleryUnlocked: true,
+      endingOutcome: state.proposalOutcome === 'accepted' ? 'yes' : 'no',
+    };
+  }
+
+  if (targetChapter === 'proposal_declined_ending' && state.proposalOutcome !== 'declined') {
     return state;
   }
 
@@ -218,7 +270,14 @@ export function loadGameState(): GameProgressionState {
       proposalOutcome: parsed.proposalOutcome || 'pending',
       notYetCount: typeof parsed.notYetCount === 'number' ? parsed.notYetCount : 0,
       lastNotYetIndex: typeof parsed.lastNotYetIndex === 'number' ? parsed.lastNotYetIndex : null,
+      notYetDeck: Array.isArray(parsed.notYetDeck) ? parsed.notYetDeck : [],
+      currentPickupLineIndex:
+        typeof parsed.currentPickupLineIndex === 'number' ? parsed.currentPickupLineIndex : null,
+      dinnerCompleted: Boolean(parsed.dinnerCompleted),
       datePhotoTaken: Boolean(parsed.datePhotoTaken),
+      clubReached: Boolean(parsed.clubReached),
+      endingOutcome: parsed.endingOutcome || 'pending',
+      finalGalleryUnlocked: Boolean(parsed.finalGalleryUnlocked),
     };
   } catch {
     return fallback;

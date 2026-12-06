@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
+import { motion } from 'framer-motion';
 import {
   X,
   FolderOpen,
@@ -8,7 +8,6 @@ import {
   Volume2,
   BookOpen,
   CheckCircle2,
-  ArrowRight,
   ChevronRight,
   Heart,
   RotateCcw,
@@ -85,7 +84,6 @@ export const WitnessDialogueModal: React.FC<WitnessDialogueModalProps> = ({
   onMarkInterviewed,
   onClose,
 }) => {
-  const [lineIndex, setLineIndex] = useState(0);
   const [showVoiceTranscript, setShowVoiceTranscript] = useState(false);
   const [isPlayingVoice, setIsPlayingVoice] = useState(false);
   const [voiceReplayCount, setVoiceReplayCount] = useState(0);
@@ -115,10 +113,9 @@ export const WitnessDialogueModal: React.FC<WitnessDialogueModalProps> = ({
     };
   }, []);
 
-  // Reset line index & voice note state when switching witness
+  // Reset voice note state when switching witness dossier folder
   useEffect(() => {
     stopVoicePlayback();
-    setLineIndex(0);
     setShowVoiceTranscript(false);
     setVoiceReplayCount(0);
     if (activeWitness) {
@@ -141,8 +138,6 @@ export const WitnessDialogueModal: React.FC<WitnessDialogueModalProps> = ({
   const allLines = activeWitness
     ? [activeWitness.introDialogue, ...activeWitness.dialogueLines]
     : [];
-  const currentLine = allLines[lineIndex] ?? '';
-  const isLastLine = lineIndex >= allLines.length - 1;
 
   return (
     <div
@@ -375,65 +370,28 @@ export const WitnessDialogueModal: React.FC<WitnessDialogueModalProps> = ({
               {/* Right Column: Interactive Dialogue & Clues */}
               <div className="md:col-span-8 flex flex-col justify-between space-y-5">
                 <div className="space-y-4">
-                  {/* Dialogue Bubble */}
+                  {/* Physical Dossier Recorded Statement Sheet (Full Info without Dialogue Box) */}
                   <div className="p-5 rounded-2xl bg-[#fffdfa] border-2 border-[#d8c8b4] shadow-sm space-y-3">
                     <div className="flex items-center justify-between text-[11px] font-mono text-[#8b3a2b] font-bold">
                       <span className="flex items-center space-x-1.5">
                         <MessageCircle className="w-4 h-4" />
-                        <span>TESTIMONY LINE {lineIndex + 1} OF {allLines.length}</span>
+                        <span>ARCHIVED WITNESS TRANSCRIPT ({allLines.length} ENTRIES)</span>
                       </span>
-                      <span className="px-2 py-0.5 rounded-full bg-[#fae8e6]">LIVE STATEMENT</span>
+                      <span className="px-2 py-0.5 rounded-full bg-[#eef3ea] text-[#3b5239] flex items-center space-x-1">
+                        <CheckCircle2 className="w-3.5 h-3.5" />
+                        <span>ON FILE</span>
+                      </span>
                     </div>
 
-                    <AnimatePresence mode="wait">
-                      <motion.p
-                        key={`${activeWitness.id}-${lineIndex}`}
-                        initial={{ opacity: 0, y: 6 }}
-                        animate={{ opacity: 1, y: 0 }}
-                        exit={{ opacity: 0, y: -6 }}
-                        transition={{ duration: 0.2 }}
-                        className="font-serif text-lg sm:text-xl text-[#38261e] leading-relaxed italic"
-                      >
-                        "{currentLine}"
-                      </motion.p>
-                    </AnimatePresence>
-
-                    <div className="flex items-center justify-between pt-2">
-                      <div className="flex space-x-1.5">
-                        {allLines.map((_, idx) => (
-                          <button
-                            key={idx}
-                            type="button"
-                            onClick={() => {
-                              soundFx.playKeypress();
-                              setLineIndex(idx);
-                            }}
-                            aria-label={`Dialogue line ${idx + 1}`}
-                            className={`h-2 rounded-full transition-all ${
-                              idx === lineIndex ? 'w-6 bg-[#8b3a2b]' : 'w-2 bg-[#dfd2c0]'
-                            }`}
-                          />
-                        ))}
-                      </div>
-
-                      {!isLastLine ? (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            soundFx.playKeypress();
-                            setLineIndex((i) => Math.min(allLines.length - 1, i + 1));
-                          }}
-                          className="px-4 py-2 rounded-full bg-[#8b3a2b] hover:bg-[#722f22] text-[#faf6f0] font-mono text-xs font-bold flex items-center space-x-1.5 shadow-sm"
+                    <div className="space-y-2.5">
+                      {allLines.map((line, idx) => (
+                        <p
+                          key={`${activeWitness.id}-entry-${idx}`}
+                          className="font-serif text-sm sm:text-base text-[#38261e] leading-relaxed italic border-l-2 border-[#c5a059] pl-3"
                         >
-                          <span>NEXT LINE</span>
-                          <ArrowRight className="w-3.5 h-3.5" />
-                        </button>
-                      ) : (
-                        <span className="text-[11px] font-mono font-bold text-[#4f772d] flex items-center space-x-1">
-                          <CheckCircle2 className="w-4 h-4" />
-                          <span>ALL LINES HEARD</span>
-                        </span>
-                      )}
+                          "{line}"
+                        </p>
+                      ))}
                     </div>
                   </div>
 

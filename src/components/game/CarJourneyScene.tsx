@@ -5,6 +5,7 @@ import { Character } from './Character';
 
 interface CarJourneySceneProps {
   dialogueStep: number;
+  isSpeaking?: boolean;
 }
 
 const CAMERA_ANGLES: { pos: [number, number, number]; look: [number, number, number] }[] = [
@@ -16,7 +17,10 @@ const CAMERA_ANGLES: { pos: [number, number, number]; look: [number, number, num
   { pos: [-1.45, 2.35, -3.5], look: [0.4, 1.25, 6.0] },
 ];
 
-export const CarJourneyScene: React.FC<CarJourneySceneProps> = ({ dialogueStep }) => {
+export const CarJourneyScene: React.FC<CarJourneySceneProps> = ({
+  dialogueStep,
+  isSpeaking = true,
+}) => {
   const { camera } = useThree();
   const roadScrollRef = useRef<THREE.Group>(null);
   const treesGroupRef = useRef<THREE.Group>(null);
@@ -244,7 +248,7 @@ export const CarJourneyScene: React.FC<CarJourneySceneProps> = ({ dialogueStep }
           <Character
             modelPath="/models/characters/player_investigator.glb"
             characterVariation="boy_investigator"
-            animationState="sit"
+            animationState={isSpeaking ? 'talk' : 'sit'}
             scale={0.85}
           />
         </group>
