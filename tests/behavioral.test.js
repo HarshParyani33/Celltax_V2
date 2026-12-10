@@ -720,54 +720,64 @@ describe('Phase 1 Core Behavioral Logic Tests', () => {
       assert.strictEqual(distFromTable >= 1.35 + 0.46 - 1e-4, true, 'Player should collide with Scrapbook Table perimeter');
     });
 
-    it('Evidence Board puzzle progression should unlock cards from witnesses/scrapbook and require all 6 interviews + 6 links to solve', async () => {
+    it('Detective Crossword should have valid intersections, exclude Mahi private secrets, extract SUNSET MEADOW, and gate car reveal until solved + all 6 interviewed', async () => {
+      const { WITNESS_NPCS, SCRAPBOOK_BOOK_PAGES } = await import('../src/data/witnessGameData.ts');
+      const {
+        DETECTIVE_CROSSWORD,
+        buildCrosswordCellMap,
+        evaluateCrosswordState,
+        extractCrosswordLocationPhrase,
+        validateCrosswordDefinition,
+      } = await import('../src/data/crosswordData.ts');
       const {
         createInitialGameState,
-        isBoardCardUnlocked,
-        evaluateEvidenceConnection,
         canAccessFinalReveal,
         transitionChapterSafely,
       } = await import('../src/utils/gameProgression.ts');
-      const { EVIDENCE_BOARD_CARDS, EVIDENCE_CONNECTION_RULES, WITNESS_NPCS, SCRAPBOOK_BOOK_PAGES } = await import('../src/data/witnessGameData.ts');
 
       assert.strictEqual(WITNESS_NPCS.length, 6);
       assert.strictEqual(SCRAPBOOK_BOOK_PAGES.length, 6);
-      assert.strictEqual(EVIDENCE_CONNECTION_RULES.length, 6);
+
+      // Validate crossword grid geometry, intersections, and extraction alignment
+      const validity = validateCrosswordDefinition(DETECTIVE_CROSSWORD);
+      assert.strictEqual(validity.valid, true, `Crossword errors: ${validity.errors.join('; ')}`);
+      assert.strictEqual(DETECTIVE_CROSSWORD.clues.length, 11);
+
+      // Ensure Mahi private/unknown clues are NOT in the crossword
+      const cluesDump = DETECTIVE_CROSSWORD.clues.map((c) => `${c.answer} ${c.clue} ${c.hint}`).join(' ').toLowerCase();
+      assert.strictEqual(cluesDump.includes('contact'), false);
+      assert.strictEqual(cluesDump.includes('1+1+1'), false);
+      assert.strictEqual(cluesDump.includes('oneplus'), false);
 
       let state = createInitialGameState();
       state.chapter = 'investigation';
-
-      // Cannot bypass reveal before puzzle & all 6 interviews are complete
       assert.strictEqual(canAccessFinalReveal(state), false);
-      const blocked = transitionChapterSafely(state, 'car_cutscene');
-      assert.strictEqual(blocked.chapter, 'investigation');
+      assert.strictEqual(transitionChapterSafely(state, 'car_cutscene').chapter, 'investigation');
 
-      // Pragati (witness-01) card starts locked, Case Note photo starts unlocked
-      const pragatiCard = EVIDENCE_BOARD_CARDS.find((c) => c.id === 'card-w1-pragati');
-      const photoCard = EVIDENCE_BOARD_CARDS.find((c) => c.id === 'card-photo-temple');
-      assert.strictEqual(isBoardCardUnlocked(pragatiCard, state), false);
-      assert.strictEqual(isBoardCardUnlocked(photoCard, state), true);
+      // Partial/incorrect crossword entry must NOT decode destination or unlock reveal
+      const cellMap = buildCrosswordCellMap(DETECTIVE_CROSSWORD);
+      const wrongEntries = { '4,4': 'Z' };
+      const wrongEval = evaluateCrosswordState(wrongEntries, DETECTIVE_CROSSWORD);
+      assert.strictEqual(wrongEval.isComplete, false);
+      assert.deepStrictEqual(wrongEval.incorrectCellKeys, ['4,4']);
+      assert.strictEqual(extractCrosswordLocationPhrase(wrongEntries, DETECTIVE_CROSSWORD).decodedPhrase, '');
 
-      // Interviewing witness-01 unlocks pragatiCard
-      state = { ...state, interviewedWitnessIds: ['witness-01'] };
-      assert.strictEqual(isBoardCardUnlocked(pragatiCard, state), true);
-
-      // Wrong connection gives gentle incorrect feedback without solving
-      const wrong = evaluateEvidenceConnection('card-w1-pragati', 'card-sb-college', EVIDENCE_CONNECTION_RULES, state);
-      assert.strictEqual(wrong.status, 'incorrect');
-
-      // Solve all 6 board links
-      for (const rule of EVIDENCE_CONNECTION_RULES) {
-        const res = evaluateEvidenceConnection(rule.cardA, rule.cardB, EVIDENCE_CONNECTION_RULES, state);
-        assert.strictEqual(res.status, 'correct');
-        state = res.nextState;
+      // Complete all cells accurately -> decodes "SUNSET MEADOW"
+      const fullEntries = {};
+      for (const [k, spec] of cellMap.entries()) {
+        fullEntries[k] = spec.solutionChar;
       }
+      const solvedEval = evaluateCrosswordState(fullEntries, DETECTIVE_CROSSWORD);
+      assert.strictEqual(solvedEval.isComplete, true);
+      assert.strictEqual(solvedEval.solvedClueIds.length, 11);
+      const extracted = extractCrosswordLocationPhrase(fullEntries, DETECTIVE_CROSSWORD);
+      assert.strictEqual(extracted.isComplete, true);
+      assert.strictEqual(extracted.decodedPhrase, 'SUNSET MEADOW');
 
-      // Even with links solved, all 6 witness interviews are required
+      // Even with crossword solved, all 6 witness interviews are required
+      state = { ...state, puzzleSolved: true };
       assert.strictEqual(canAccessFinalReveal(state), false);
       state = { ...state, interviewedWitnessIds: WITNESS_NPCS.map((w) => w.id) };
-
-      assert.strictEqual(state.puzzleSolved, true);
       assert.strictEqual(canAccessFinalReveal(state), true);
 
       // Date & Club scenes locked until proposalOutcome resolved cleanly

@@ -454,46 +454,100 @@ async function runVerification() {
     await clickButtonContaining('CLOSE BOOK');
     await wait(500);
 
-    console.log('7. Testing Area C: Interactive 6-Clue Evidence Board Puzzle...');
+    console.log('7. Testing Area C: Interactive Detective Crossword & SUNSET MEADOW Extraction...');
     await clickButtonContaining('BOARD');
     await wait(500);
 
-    // Connect an incorrect pair first to test gentle feedback
-    await evalInBrowser(`(() => {
-      document.querySelector('[data-card-id="card-w1-pragati"]').click();
-      setTimeout(() => document.querySelector('[data-card-id="card-sb-college"]').click(), 60);
-    })()`);
-    await wait(300);
-    const hasGentleFeedback = await evalInBrowser(`document.body.innerText.includes("Not quite a match")`);
-    if (!hasGentleFeedback) throw new Error('Expected gentle feedback on mismatched connection');
+    // Type an incorrect letter first, verify gentle feedback without revealing answer
+    await evalInBrowser(`document.querySelector('[data-cell-key="4,4"]').click()`);
+    await wait(100);
+    await cdpSend('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Z', text: 'Z' });
+    await clickButtonContaining('CHECK ANSWERS');
+    await wait(250);
+    const hasGentleFeedback = await evalInBrowser(`document.body.innerText.includes("don't match yet")`);
+    if (!hasGentleFeedback) throw new Error('Expected gentle feedback on incorrect crossword letter');
 
-    // Solve all 6 logical connections (one per witness!)
-    const pairs = [
-      ['card-w1-pragati', 'card-sb-habits'],
-      ['card-w2-sakshi', 'card-sb-mangodolly'],
-      ['card-w3-nivedya', 'card-sb-support'],
-      ['card-w4-arti', 'card-photo-temple'],
-      ['card-w5-mahi', 'card-sb-secrets'],
-      ['card-w6-kasak', 'card-sb-college'],
+    // Fill all crossword cells cleanly using keyboard dispatch + check extraction
+    const answersToFill = [
+      { key: '0,10', dir: 'S' }, // 1D SUPPORT
+      { key: '1,10', dir: 'U' },
+      { key: '2,10', dir: 'P' },
+      { key: '3,10', dir: 'P' },
+      { key: '4,10', dir: 'O' },
+      { key: '5,10', dir: 'R' },
+      { key: '6,10', dir: 'T' },
+      { key: '1,2', dir: 'D' },  // 2D DANCE
+      { key: '2,2', dir: 'A' },
+      { key: '3,2', dir: 'N' },
+      { key: '4,2', dir: 'C' },
+      { key: '5,2', dir: 'E' },
+      { key: '1,5', dir: 'B' },  // 3D BREAKFAST
+      { key: '2,5', dir: 'R' },
+      { key: '3,5', dir: 'E' },
+      { key: '4,5', dir: 'A' },
+      { key: '5,5', dir: 'K' },
+      { key: '6,5', dir: 'F' },
+      { key: '7,5', dir: 'A' },
+      { key: '8,5', dir: 'S' },
+      { key: '9,5', dir: 'T' },
+      { key: '2,1', dir: 'T' },  // 4A TANTRUMS
+      { key: '2,3', dir: 'N' },
+      { key: '2,4', dir: 'T' },
+      { key: '2,6', dir: 'U' },
+      { key: '2,7', dir: 'M' },
+      { key: '2,8', dir: 'S' },
+      { key: '3,12', dir: 'B' }, // 5D BLOWING
+      { key: '4,12', dir: 'L' },
+      { key: '5,12', dir: 'O' },
+      { key: '6,12', dir: 'W' },
+      { key: '7,12', dir: 'I' },
+      { key: '8,12', dir: 'N' },
+      { key: '9,12', dir: 'G' },
+      { key: '4,4', dir: 'M' },  // 6A MANGODOLLY
+      { key: '4,6', dir: 'N' },
+      { key: '4,7', dir: 'G' },
+      { key: '4,8', dir: 'O' },
+      { key: '4,9', dir: 'D' },
+      { key: '4,11', dir: 'L' },
+      { key: '4,13', dir: 'Y' },
+      { key: '5,8', dir: 'R' },  // 7D ORRY
+      { key: '6,8', dir: 'R' },
+      { key: '7,8', dir: 'Y' },
+      { key: '8,0', dir: 'C' },  // 8A CHEEKS
+      { key: '8,1', dir: 'H' },
+      { key: '8,2', dir: 'E' },
+      { key: '8,3', dir: 'E' },
+      { key: '8,4', dir: 'K' },
+      { key: '9,0', dir: 'O' },  // 8D COLLEGE
+      { key: '10,0', dir: 'L' },
+      { key: '11,0', dir: 'L' },
+      { key: '12,0', dir: 'E' },
+      { key: '13,0', dir: 'G' },
+      { key: '14,0', dir: 'E' },
+      { key: '9,6', dir: 'E' },  // 9A TEMPLE
+      { key: '9,7', dir: 'M' },
+      { key: '9,8', dir: 'P' },
+      { key: '9,9', dir: 'L' },
+      { key: '9,10', dir: 'E' },
+      { key: '10,9', dir: 'A' }, // 10D LATE
+      { key: '11,9', dir: 'T' },
+      { key: '12,9', dir: 'E' },
     ];
-    for (const [a, b] of pairs) {
-      await evalInBrowser(`(() => {
-        document.querySelector('[data-card-id="${a}"]').click();
-        setTimeout(() => document.querySelector('[data-card-id="${b}"]').click(), 50);
-      })()`);
-      await wait(220);
+    for (const item of answersToFill) {
+      await evalInBrowser(`document.querySelector('[data-cell-key="${item.key}"]').click()`);
+      await cdpSend('Input.dispatchKeyEvent', { type: 'keyDown', key: item.dir, text: item.dir });
     }
-    await wait(300);
-    const isSolved = await evalInBrowser(`document.body.innerText.includes("PUZZLE SOLVED")`);
-    if (!isSolved) throw new Error('Evidence Board did not reach solved state after 6 connections');
+    await wait(350);
+    const isSolved = await evalInBrowser(`document.body.innerText.includes("SUNSET MEADOW") && document.body.innerText.includes("CASE SOLVED")`);
+    if (!isSolved) throw new Error('Detective Crossword did not decode SUNSET MEADOW after all clues solved');
     await saveShot('15_3d_evidence_board_solved.png');
 
-    await clickButtonContaining('CONTINUE STORY');
+    await clickButtonContaining('PROCEED WITH PARTNER');
     await wait(500);
 
     console.log('8. Verifying Breakthrough captions auto-progressing into Car Scene (no Next dialog)...');
-    const line1 = await evalInBrowser(`document.body.innerText.includes("Wait... hold on. I think I know where she is.")`);
-    if (!line1) throw new Error('Colleague alert line 1 missing');
+    const line1 = await evalInBrowser(`document.body.innerText.includes("I think we know where she is.")`);
+    if (!line1) throw new Error('Colleague alert line missing');
     await clickButtonContaining('SKIP SCENE');
     await wait(1100);
 

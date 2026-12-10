@@ -42,7 +42,6 @@ import { ClubCelebrationScene } from '../components/game/ClubCelebrationScene';
 import { FinalBirthdayOverlay } from '../components/game/FinalBirthdayOverlay';
 import {
   COLLEAGUE_POSITION,
-  EVIDENCE_CONNECTION_RULES,
   HALLWAY_BOUNDS,
   HALLWAY_DOOR_TARGET,
   INVESTIGATION_ROOM_BOUNDS,
@@ -51,6 +50,7 @@ import {
   STATION_COORDS,
   WITNESS_NPCS,
 } from '../data/witnessGameData';
+import { DETECTIVE_CROSSWORD } from '../data/crosswordData';
 import {
   CAR_JOURNEY_CUES,
   CLUB_NO_CAPTION_CUE,
@@ -163,6 +163,7 @@ export const AdventureGamePage: React.FC = () => {
   const [storyCaptionCue, setStoryCaptionCue] = useState<VoiceCaptionCue | null>(null);
   const [carAngleIndex, setCarAngleIndex] = useState(0);
   const [liveWitnessPaused, setLiveWitnessPaused] = useState(false);
+  const [returnToCrosswordAfterScrapbook, setReturnToCrosswordAfterScrapbook] = useState(false);
 
   // Proposal Choreography State
   const [proposalStep, setProposalStep] = useState<ProposalStep>('walking');
@@ -1151,7 +1152,9 @@ export const AdventureGamePage: React.FC = () => {
                   }`}
               >
                 <Link2 className="w-3.5 h-3.5 text-[#c23b3b]" />
-                <span>Board: {gameState.completedConnectionIds.length}/{EVIDENCE_CONNECTION_RULES.length}</span>
+                <span>
+                  Crossword: {gameState.puzzleSolved ? 'Solved' : `${gameState.completedConnectionIds.length}/${DETECTIVE_CROSSWORD.clues.length}`}
+                </span>
               </button>
             </div>
           )}
@@ -1412,7 +1415,14 @@ export const AdventureGamePage: React.FC = () => {
           <ScrapbookOverlay
             inspectedPageIds={gameState.inspectedScrapbookPageIds}
             onInspectPage={handleInspectScrapbookPage}
-            onClose={() => setActiveOverlay('none')}
+            onClose={() => {
+              if (returnToCrosswordAfterScrapbook) {
+                setReturnToCrosswordAfterScrapbook(false);
+                setActiveOverlay('evidence_board');
+              } else {
+                setActiveOverlay('none');
+              }
+            }}
           />
         )}
 
@@ -1421,7 +1431,14 @@ export const AdventureGamePage: React.FC = () => {
             gameState={gameState}
             onUpdateGameState={updateGameState}
             onSolvedProceed={handlePuzzleSolvedProceed}
-            onClose={() => setActiveOverlay('none')}
+            onOpenScrapbook={() => {
+              setReturnToCrosswordAfterScrapbook(true);
+              setActiveOverlay('scrapbook');
+            }}
+            onClose={() => {
+              setReturnToCrosswordAfterScrapbook(false);
+              setActiveOverlay('none');
+            }}
           />
         )}
       </AnimatePresence>
@@ -1615,9 +1632,9 @@ export const AdventureGamePage: React.FC = () => {
                     <span className="font-bold">{gameState.inspectedScrapbookPageIds.length} / {SCRAPBOOK_BOOK_PAGES.length}</span>
                   </div>
                   <div className="flex justify-between">
-                    <span>Evidence Links Solved:</span>
+                    <span>Detective Crossword:</span>
                     <span className="font-bold">
-                      {gameState.completedConnectionIds.length} / {EVIDENCE_CONNECTION_RULES.length}{' '}
+                      {gameState.puzzleSolved ? 'Solved' : `${gameState.completedConnectionIds.length} / ${DETECTIVE_CROSSWORD.clues.length}`}{' '}
                       {gameState.puzzleSolved && <CheckCircle2 className="w-3.5 h-3.5 text-[#4f772d] inline" />}
                     </span>
                   </div>

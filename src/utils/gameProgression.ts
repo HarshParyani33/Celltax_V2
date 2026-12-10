@@ -33,6 +33,7 @@ export function createInitialGameState(): GameProgressionState {
     inspectedScrapbookPageIds: [],
     collectedClueIds: [],
     completedConnectionIds: [],
+    crosswordEntries: {},
     mysteryRecordingPlayed: false,
     puzzleSolved: false,
     proposalOutcome: 'pending',
@@ -275,6 +276,10 @@ export function loadGameState(): GameProgressionState {
       completedConnectionIds: Array.isArray(parsed.completedConnectionIds)
         ? parsed.completedConnectionIds
         : [],
+      crosswordEntries:
+        parsed.crosswordEntries && typeof parsed.crosswordEntries === 'object'
+          ? parsed.crosswordEntries
+          : {},
       mysteryRecordingPlayed: Boolean(parsed.mysteryRecordingPlayed),
       puzzleSolved: Boolean(parsed.puzzleSolved),
       proposalOutcome: parsed.proposalOutcome || 'pending',

@@ -211,12 +211,44 @@ export interface MysteryRecordingData {
   }[];
 }
 
+export type CrosswordDirection = 'across' | 'down';
+
+export interface CrosswordClueEntry {
+  id: string;
+  number: number;
+  direction: CrosswordDirection;
+  row: number;
+  col: number;
+  answer: string;
+  clue: string;
+  hint: string;
+  witnessShortName: string;
+}
+
+export interface CrosswordExtractionSlot {
+  order: number;
+  row: number;
+  col: number;
+  expectedLetter: string;
+}
+
+export interface CrosswordPuzzleConfig {
+  title: string;
+  rows: number;
+  cols: number;
+  targetLocationPhrase: string;
+  wordBreakAfterOrder: number;
+  clues: CrosswordClueEntry[];
+  extractionSlots: CrosswordExtractionSlot[];
+}
+
 export interface GameProgressionState {
   chapter: GameChapter;
   interviewedWitnessIds: string[];
   inspectedScrapbookPageIds: string[];
   collectedClueIds: string[];
   completedConnectionIds: string[];
+  crosswordEntries?: Record<string, string>;
   mysteryRecordingPlayed: boolean;
   puzzleSolved: boolean;
   proposalOutcome: 'pending' | 'accepted' | 'declined';

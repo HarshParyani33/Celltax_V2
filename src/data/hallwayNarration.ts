@@ -66,20 +66,11 @@ export const COLLEAGUE_ALERT_CUES: VoiceCaptionCue[] = [
   {
     id: 'alert-01',
     speaker: 'Mystery Man',
-    text: 'Wait... hold on. I think I know where she is.',
+    text: "I think we know where she is. Come on. I'll take you there.",
     audioAssetPath: '/audio/story/alert_01.mp3',
     startTimeSec: 0.2,
-    endTimeSec: 2.8,
-    fallbackDurationSec: 2.6,
-  },
-  {
-    id: 'alert-02',
-    speaker: 'Mystery Man',
-    text: 'Come on. We need to go.',
-    audioAssetPath: '/audio/story/alert_02.mp3',
-    startTimeSec: 3.0,
-    endTimeSec: 5.2,
-    fallbackDurationSec: 2.2,
+    endTimeSec: 5.0,
+    fallbackDurationSec: 4.8,
   },
 ];
 
