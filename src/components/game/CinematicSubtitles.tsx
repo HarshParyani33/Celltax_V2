@@ -24,8 +24,8 @@ export const CinematicSubtitles: React.FC<CinematicSubtitlesProps> = ({ cue }) =
             initial={{ opacity: 0, y: 6 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -4 }}
-            transition={{ duration: 0.28, ease: 'easeOut' }}
-            className="max-w-2xl text-center space-y-1"
+            transition={{ duration: 0.24, ease: 'easeOut' }}
+            className="max-w-4xl text-center space-y-1 px-2"
           >
             <div
               className="text-[11px] font-mono uppercase tracking-[0.22em] text-[#f5d5a7]/95"
@@ -36,7 +36,7 @@ export const CinematicSubtitles: React.FC<CinematicSubtitlesProps> = ({ cue }) =
               {cue.speaker}
             </div>
             <p
-              className="font-serif text-lg sm:text-xl text-[#faf6f0] leading-snug line-clamp-2"
+              className="font-serif text-base sm:text-lg text-[#faf6f0] leading-snug line-clamp-2"
               style={{
                 textShadow:
                   '0 2px 10px rgba(18, 10, 6, 0.95), 0 1px 3px rgba(0, 0, 0, 0.9)',

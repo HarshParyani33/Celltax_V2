@@ -129,6 +129,7 @@ async function runVerification() {
       `--user-data-dir=${USER_DATA_DIR}`,
       '--no-first-run',
       '--no-default-browser-check',
+      '--autoplay-policy=no-user-gesture-required',
       '--window-size=1440,960',
       `${BASE_URL}/`,
     ]);
@@ -290,7 +291,7 @@ async function runVerification() {
     }
     await saveShot('26_companion_following.png');
 
-    console.log('4b. Walking near Sakshi to test contextual companion reaction...');
+    console.log('4b. Walking near Bookshelf / Witness Desk to test contextual companion reaction...');
     await evalInBrowser(`(() => {
       window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyW', bubbles: true }));
       window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyA', bubbles: true }));
@@ -303,7 +304,41 @@ async function runVerification() {
     await wait(600);
     await saveShot('27_companion_near_witness.png');
 
-    console.log('5. Testing Area A: Mystery Recording File 07 lock state + interviewing all 6 named witnesses + Decrypted Audio Playback...');
+    console.log('4c. Verifying live 3D witness interview with real audio + two-shot facing + bottom captions (no dialog box)...');
+    await clickButtonContaining('W01: Pragati');
+    await wait(900);
+    const liveDialogOpen = await evalInBrowser(`Boolean(document.querySelector('[role="dialog"]'))`);
+    if (liveDialogOpen) throw new Error('Live 3D witness interview must NOT open an opaque modal dialog box!');
+    const liveAudioStart = await evalInBrowser(`window.__WITNESS_AUDIO_DEBUG__`);
+    console.log('  -> Live Pragati audio:', liveAudioStart);
+    if (!liveAudioStart || liveAudioStart.witnessId !== 'witness-01' || !liveAudioStart.isPlaying || liveAudioStart.mode !== 'audio') {
+      throw new Error(`Expected live Pragati audio in mode="audio", got ${JSON.stringify(liveAudioStart)}`);
+    }
+    const hasPragatiSub = await evalInBrowser(`document.body.innerText.includes("There's something about her that I think you should know.")`);
+    if (!hasPragatiSub) throw new Error('Pragati bottom-center synchronized caption did not render during live interview');
+    await saveShot('31_live_witness_captions.png');
+
+    // Test Pause / Resume during live interview without losing playback
+    await clickButtonContaining('PAUSE VOICE');
+    await wait(250);
+    const pausedAudio = await evalInBrowser(`window.__WITNESS_AUDIO_DEBUG__`);
+    if (!pausedAudio || !pausedAudio.isPaused || pausedAudio.isPlaying) {
+      throw new Error(`Expected live interview PAUSE VOICE to pause audio cleanly, got ${JSON.stringify(pausedAudio)}`);
+    }
+    await clickButtonContaining('RESUME VOICE');
+    await wait(250);
+    const resumedAudio = await evalInBrowser(`window.__WITNESS_AUDIO_DEBUG__`);
+    if (!resumedAudio || resumedAudio.isPaused || !resumedAudio.isPlaying) {
+      throw new Error(`Expected RESUME VOICE to resume audio cleanly, got ${JSON.stringify(resumedAudio)}`);
+    }
+    await clickButtonContaining('FINISH INTERVIEW');
+    await wait(350);
+    const afterEndAudio = await evalInBrowser(`window.__WITNESS_AUDIO_DEBUG__`);
+    if (afterEndAudio && afterEndAudio.isPlaying) {
+      throw new Error('Ending live witness interview did not stop audio playback');
+    }
+
+    console.log('5. Testing Area A: Mystery Recording File 07 + All 6 Real Witness Recordings & Verbatim Dossiers...');
     await clickButtonContaining('DESK');
     await wait(500);
     await clickButtonContaining('OPEN FILE');
@@ -315,27 +350,51 @@ async function runVerification() {
 
     await clickButtonContaining('DESK');
     await wait(400);
-    const expectedNames = ['Sakshi', 'Mahi', 'Kasak', 'Arti', 'Nivedya', 'Pragati'];
+    const expectedNames = ['Pragati', 'Sakshi', 'Nivedya', 'Arti', 'Mahi', 'Kasak'];
     for (const name of expectedNames) {
       const hasName = await evalInBrowser(`document.body.innerText.includes(${JSON.stringify(name)})`);
       if (!hasName) throw new Error(`Expected witness ${name} in desk folders`);
     }
+    const expectedSnippets = {
+      1: "There's something about her",
+      2: 'Mango Dolly',
+      3: 'stands by people, especially during difficult times',
+      4: 'Chaante maar doongi',
+      5: '1+1+1',
+      6: 'aura farming kar rahe ho',
+    };
     for (let w = 1; w <= 6; w++) {
       if (w === 1) {
         await clickButtonContaining('OPEN FOLDER');
-        await wait(200);
-        // Verify Voice Note Play -> Stop/Replay workflow works with 0 404s
-        await clickButtonContaining('PLAY');
-        await wait(300);
-        const hasCue = await evalInBrowser(`document.body.innerText.includes("small moments are the ones")`);
-        if (!hasCue) throw new Error('Voice note transcript failed to show on PLAY');
       } else {
         await evalInBrowser(`(() => {
           const btn = Array.from(document.querySelectorAll('button')).find(b => b.textContent.trim() === String(${w}));
           if (btn) btn.click();
         })()`);
       }
-      await wait(250);
+      await wait(300);
+      // Verify switching dossier stops any previous audio cleanly before clicking PLAY
+      const switchedPrePlay = await evalInBrowser(`window.__WITNESS_AUDIO_DEBUG__`);
+      if (switchedPrePlay && switchedPrePlay.isPlaying) {
+        throw new Error(`Switching to witness ${w} did not stop previous witness audio!`);
+      }
+      // Verify all 6 real audio files load cleanly & play with real timestamps in mode='audio'
+      await clickButtonContaining('PLAY RECORDING');
+      await wait(650);
+      const playbackDbg = await evalInBrowser(`window.__WITNESS_AUDIO_DEBUG__`);
+      console.log(`  -> Witness 0${w} audio check:`, {
+        mode: playbackDbg?.mode,
+        assetPath: playbackDbg?.assetPath,
+        currentTimeSec: playbackDbg?.currentTimeSec,
+        durationSec: playbackDbg?.durationSec,
+      });
+      if (!playbackDbg || playbackDbg.witnessId !== `witness-0${w}` || playbackDbg.mode !== 'audio' || !playbackDbg.isPlaying) {
+        throw new Error(`Real audio failed for witness 0${w}: ${JSON.stringify(playbackDbg)}`);
+      }
+      const snippet = expectedSnippets[w];
+      const hasTranscript = await evalInBrowser(`document.body.innerText.includes(${JSON.stringify(snippet)})`);
+      if (!hasTranscript) throw new Error(`Verbatim transcript missing for witness 0${w}: ${snippet}`);
+
       const modalText = await evalInBrowser(`document.body.innerText.toLowerCase()`);
       if (modalText.includes('happy birthday') || modalText.includes('surprise birthday')) {
         throw new Error(`Premature birthday leak found in witness ${w} dossier!`);
@@ -343,9 +402,27 @@ async function runVerification() {
       if (w === 4) {
         await saveShot('13_3d_witness_dialogue.png');
       }
+      if (w === 6) {
+        await clickButtonContaining('PAUSE');
+        await wait(200);
+        await clickButtonContaining('RESUME');
+        await wait(200);
+        await clickButtonContaining('STOP');
+        await wait(200);
+        await clickButtonContaining('REPLAY RECORDING');
+        await wait(250);
+        const replayed = await evalInBrowser(`window.__WITNESS_AUDIO_DEBUG__`);
+        if (!replayed || !replayed.isPlaying || replayed.playCount < 2) {
+          throw new Error(`Dossier REPLAY RECORDING failed on witness 6: ${JSON.stringify(replayed)}`);
+        }
+      }
     }
     await clickButtonContaining('RETURN TO ROOM');
     await wait(450);
+    const closedAudio = await evalInBrowser(`window.__WITNESS_AUDIO_DEBUG__`);
+    if (closedAudio && closedAudio.isPlaying) {
+      throw new Error('Closing witness dossier did not stop audio playback');
+    }
 
     // Open decrypted Mystery Recording File 07 & verify Play -> Transcript -> Stop -> Replay
     await clickButtonContaining('DESK');
@@ -383,8 +460,8 @@ async function runVerification() {
 
     // Connect an incorrect pair first to test gentle feedback
     await evalInBrowser(`(() => {
-      document.querySelector('[data-card-id="card-w1-sakshi"]').click();
-      setTimeout(() => document.querySelector('[data-card-id="card-sb-overlook"]').click(), 60);
+      document.querySelector('[data-card-id="card-w1-pragati"]').click();
+      setTimeout(() => document.querySelector('[data-card-id="card-sb-college"]').click(), 60);
     })()`);
     await wait(300);
     const hasGentleFeedback = await evalInBrowser(`document.body.innerText.includes("Not quite a match")`);
@@ -392,12 +469,12 @@ async function runVerification() {
 
     // Solve all 6 logical connections (one per witness!)
     const pairs = [
-      ['card-w1-sakshi', 'card-sb-oldphoto'],
-      ['card-w2-mahi', 'card-sb-note'],
-      ['card-w3-kasak', 'card-sb-adventure'],
-      ['card-w4-arti', 'card-photo-mirror'],
-      ['card-w5-nivedya', 'card-sb-memory'],
-      ['card-w6-pragati', 'card-sb-overlook'],
+      ['card-w1-pragati', 'card-sb-habits'],
+      ['card-w2-sakshi', 'card-sb-mangodolly'],
+      ['card-w3-nivedya', 'card-sb-support'],
+      ['card-w4-arti', 'card-photo-temple'],
+      ['card-w5-mahi', 'card-sb-secrets'],
+      ['card-w6-kasak', 'card-sb-college'],
     ];
     for (const [a, b] of pairs) {
       await evalInBrowser(`(() => {
@@ -418,7 +495,7 @@ async function runVerification() {
     const line1 = await evalInBrowser(`document.body.innerText.includes("Wait... hold on. I think I know where she is.")`);
     if (!line1) throw new Error('Colleague alert line 1 missing');
     await clickButtonContaining('SKIP SCENE');
-    await wait(650);
+    await wait(1100);
 
     console.log('9. Testing Car Journey Cutscene (captions only, zero dialogue box or Next button)...');
     const hasCarNext = await evalInBrowser(`Array.from(document.querySelectorAll('button')).some(b => /\\bNEXT\\b|CONTINUE DRIVE/i.test(b.textContent || ''))`);
@@ -490,27 +567,27 @@ async function runVerification() {
     await wait(4200); // 3-stage cinematic camera reveal + Girl walks onto dance floor with Mystery Man + all 6 friends
     const yesClubState = await evalInBrowser(`window.__CLUB_DEBUG__`);
     console.log('  -> YES Club state:', yesClubState);
-      if (
-        !yesClubState ||
-        !yesClubState.hasMysteryMan ||
-        !yesClubState.hasDj ||
-        yesClubState.backgroundGuestCount !== 6 ||
-        yesClubState.characterCount !== 8
-      ) {
-        throw new Error(`Expected DJ, 6 bg guests, Mystery Man + Girl + 6 friends in YES Club ending, got ${JSON.stringify(yesClubState)}`);
-      }
-      await clickButtonContaining('Hands Up');
-      await wait(400);
-      await saveShot('28_club_yes_ending.png');
+    if (
+      !yesClubState ||
+      !yesClubState.hasMysteryMan ||
+      !yesClubState.hasDj ||
+      yesClubState.backgroundGuestCount !== 6 ||
+      yesClubState.characterCount !== 8
+    ) {
+      throw new Error(`Expected DJ, 6 bg guests, Mystery Man + Girl + 6 friends in YES Club ending, got ${JSON.stringify(yesClubState)}`);
+    }
+    await clickButtonContaining('Hands Up');
+    await wait(400);
+    await saveShot('28_club_yes_ending.png');
 
-      await clickButtonContaining('OPEN BIRTHDAY LETTER');
-      await wait(600);
-      const hasLetter = await evalInBrowser(`document.body.innerText.includes("To My Favorite Detective")`);
-      if (!hasLetter) throw new Error('Final Birthday Letter failed to open in YES Club ending');
-      await saveShot('22_final_birthday_letter.png');
+    await clickButtonContaining('OPEN BIRTHDAY LETTER');
+    await wait(600);
+    const hasLetter = await evalInBrowser(`document.body.innerText.includes("To My Favorite Detective")`);
+    if (!hasLetter) throw new Error('Final Birthday Letter failed to open in YES Club ending');
+    await saveShot('22_final_birthday_letter.png');
 
-      console.log('13. Verifying respectful NO Ending (direct to Club, NO dinner, Mystery Man ABSENT)...');
-      await evalInBrowser(`(() => {
+    console.log('13. Verifying respectful NO Ending (direct to Club, NO dinner, Mystery Man ABSENT)...');
+    await evalInBrowser(`(() => {
       const saved = JSON.parse(window.localStorage.getItem('celltax_3d_adventure_progression_v2') || '{}');
       saved.chapter = 'overlook_explore';
       saved.proposalOutcome = 'pending';
@@ -520,64 +597,64 @@ async function runVerification() {
       saved.clubReached = false;
       window.localStorage.setItem('celltax_3d_adventure_progression_v2', JSON.stringify(saved));
     })()`);
-      await cdpSend('Page.reload');
-      await wait(2000);
-      await clickButtonContaining('APPROACH PARTNER');
-      await wait(3200);
-      await evalInBrowser(`(() => {
+    await cdpSend('Page.reload');
+    await wait(2000);
+    await clickButtonContaining('APPROACH PARTNER');
+    await wait(3200);
+    await evalInBrowser(`(() => {
       const btn = Array.from(document.querySelectorAll('button')).find(b => b.textContent.trim() === 'NO');
       if (!btn) throw new Error('NO button missing');
       btn.click();
     })()`);
-      await wait(500);
-      const hasDeclinedCap = await evalInBrowser(`document.body.innerText.includes("No pressure at all")`);
-      if (!hasDeclinedCap) throw new Error('Respectful NO bottom caption failed to render');
-      await wait(6400); // direct transition to NO Club ending + 3-stage camera sweep settles cleanly
+    await wait(500);
+    const hasDeclinedCap = await evalInBrowser(`document.body.innerText.includes("No pressure at all")`);
+    if (!hasDeclinedCap) throw new Error('Respectful NO bottom caption failed to render');
+    await wait(6400); // direct transition to NO Club ending + 3-stage camera sweep settles cleanly
 
-      const noClubState = await evalInBrowser(`window.__CLUB_DEBUG__`);
-      console.log('  -> NO Club state:', noClubState);
-        if (
-          !noClubState ||
-          noClubState.hasMysteryMan !== false ||
-          !noClubState.hasDj ||
-          noClubState.backgroundGuestCount !== 6 ||
-          noClubState.characterCount !== 7
-        ) {
-          throw new Error(`Mystery Man must be completely ABSENT (with DJ + 6 friends + Girl) in NO Club ending! got ${JSON.stringify(noClubState)}`);
-        }
-        await saveShot('29_club_no_ending.png');
-
-        await clickButtonContaining('OPEN BIRTHDAY LETTER');
-        await wait(500);
-        const hasNoLetter = await evalInBrowser(`document.body.innerText.includes("Friends & Birthday Keepsake Gallery")`);
-        if (!hasNoLetter) throw new Error('Birthday gallery failed to open in NO Club ending');
-        await clickButtonContaining('CLOSE LETTER');
-        await wait(300);
-
-        // Verify top-HUD RESTART immediately replays cinematic hallway opening + SKIP INTRO works cleanly
-        await evalInBrowser(`document.querySelector('button[aria-label="Restart adventure from beginning"]').click()`);
-        await wait(600);
-        const hasSkipIntro = await evalInBrowser(`document.body.innerText.includes("SKIP INTRO")`);
-        if (!hasSkipIntro) throw new Error('Top-HUD RESTART button did not reset game back to hallway opening');
-        await clickButtonContaining('SKIP INTRO');
-        await wait(500);
-        const skippedToRoom = await evalInBrowser(`document.body.innerText.includes("Witnesses: 0/6")`);
-        if (!skippedToRoom) throw new Error('SKIP INTRO button did not transition cleanly into Investigation Room');
-
-        if (consoleErrors.length > 0) throw new Error('Console errors detected: ' + consoleErrors.join(' | '));
-        if (pageExceptions.length > 0) throw new Error('Uncaught page exceptions: ' + pageExceptions.join(', '));
-
-        console.log('\n--- COMPLETE 3D ADVENTURE END-TO-END JOURNEY VERIFIED SUCCESSFULLY! ---');
-      } finally {
-        if (ws) ws.close();
-        if (chromeProc) chromeProc.kill();
-        try {
-          if (fs.existsSync(USER_DATA_DIR)) fs.rmSync(USER_DATA_DIR, { recursive: true, force: true });
-        } catch { }
-      }
+    const noClubState = await evalInBrowser(`window.__CLUB_DEBUG__`);
+    console.log('  -> NO Club state:', noClubState);
+    if (
+      !noClubState ||
+      noClubState.hasMysteryMan !== false ||
+      !noClubState.hasDj ||
+      noClubState.backgroundGuestCount !== 6 ||
+      noClubState.characterCount !== 7
+    ) {
+      throw new Error(`Mystery Man must be completely ABSENT (with DJ + 6 friends + Girl) in NO Club ending! got ${JSON.stringify(noClubState)}`);
     }
+    await saveShot('29_club_no_ending.png');
 
-    runVerification().catch((err) => {
-      console.error('\n[VERIFICATION FAILED]:', err);
-      process.exit(1);
-    });
+    await clickButtonContaining('OPEN BIRTHDAY LETTER');
+    await wait(500);
+    const hasNoLetter = await evalInBrowser(`document.body.innerText.includes("Friends & Birthday Keepsake Gallery")`);
+    if (!hasNoLetter) throw new Error('Birthday gallery failed to open in NO Club ending');
+    await clickButtonContaining('CLOSE LETTER');
+    await wait(300);
+
+    // Verify top-HUD RESTART immediately replays cinematic hallway opening + SKIP INTRO works cleanly
+    await evalInBrowser(`document.querySelector('button[aria-label="Restart adventure from beginning"]').click()`);
+    await wait(600);
+    const hasSkipIntro = await evalInBrowser(`document.body.innerText.includes("SKIP INTRO")`);
+    if (!hasSkipIntro) throw new Error('Top-HUD RESTART button did not reset game back to hallway opening');
+    await clickButtonContaining('SKIP INTRO');
+    await wait(500);
+    const skippedToRoom = await evalInBrowser(`document.body.innerText.includes("Witnesses: 0/6")`);
+    if (!skippedToRoom) throw new Error('SKIP INTRO button did not transition cleanly into Investigation Room');
+
+    if (consoleErrors.length > 0) throw new Error('Console errors detected: ' + consoleErrors.join(' | '));
+    if (pageExceptions.length > 0) throw new Error('Uncaught page exceptions: ' + pageExceptions.join(', '));
+
+    console.log('\n--- COMPLETE 3D ADVENTURE END-TO-END JOURNEY VERIFIED SUCCESSFULLY! ---');
+  } finally {
+    if (ws) ws.close();
+    if (chromeProc) chromeProc.kill();
+    try {
+      if (fs.existsSync(USER_DATA_DIR)) fs.rmSync(USER_DATA_DIR, { recursive: true, force: true });
+    } catch { }
+  }
+}
+
+runVerification().catch((err) => {
+  console.error('\n[VERIFICATION FAILED]:', err);
+  process.exit(1);
+});

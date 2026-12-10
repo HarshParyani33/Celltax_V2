@@ -742,18 +742,18 @@ describe('Phase 1 Core Behavioral Logic Tests', () => {
       const blocked = transitionChapterSafely(state, 'car_cutscene');
       assert.strictEqual(blocked.chapter, 'investigation');
 
-      // Sakshi (witness-01) card starts locked, Archive photo starts unlocked
-      const sakshiCard = EVIDENCE_BOARD_CARDS.find((c) => c.id === 'card-w1-sakshi');
-      const photoCard = EVIDENCE_BOARD_CARDS.find((c) => c.id === 'card-photo-mirror');
-      assert.strictEqual(isBoardCardUnlocked(sakshiCard, state), false);
+      // Pragati (witness-01) card starts locked, Case Note photo starts unlocked
+      const pragatiCard = EVIDENCE_BOARD_CARDS.find((c) => c.id === 'card-w1-pragati');
+      const photoCard = EVIDENCE_BOARD_CARDS.find((c) => c.id === 'card-photo-temple');
+      assert.strictEqual(isBoardCardUnlocked(pragatiCard, state), false);
       assert.strictEqual(isBoardCardUnlocked(photoCard, state), true);
 
-      // Interviewing witness-01 unlocks sakshiCard
+      // Interviewing witness-01 unlocks pragatiCard
       state = { ...state, interviewedWitnessIds: ['witness-01'] };
-      assert.strictEqual(isBoardCardUnlocked(sakshiCard, state), true);
+      assert.strictEqual(isBoardCardUnlocked(pragatiCard, state), true);
 
       // Wrong connection gives gentle incorrect feedback without solving
-      const wrong = evaluateEvidenceConnection('card-w1-sakshi', 'card-sb-overlook', EVIDENCE_CONNECTION_RULES, state);
+      const wrong = evaluateEvidenceConnection('card-w1-pragati', 'card-sb-college', EVIDENCE_CONNECTION_RULES, state);
       assert.strictEqual(wrong.status, 'incorrect');
 
       // Solve all 6 board links
@@ -938,6 +938,61 @@ describe('Phase 1 Core Behavioral Logic Tests', () => {
       ).toLowerCase();
       assert.strictEqual(textDump.includes('birthday'), false);
       assert.strictEqual(textDump.includes('boyfriend'), false);
+    });
+
+    it('should provide verbatim transcripts, exact timestamps, zero overlap, gap silence clearing, and valid audio paths for all 6 witnesses', async () => {
+      const { WITNESS_NPCS, resolveWitnessCaptionSegment } = await import(
+        '../src/data/witnessGameData.ts'
+      );
+
+      assert.deepStrictEqual(
+        WITNESS_NPCS.map((w) => w.shortName),
+        ['Pragati', 'Sakshi', 'Nivedya', 'Arti', 'Mahi', 'Kasak']
+      );
+      assert.deepStrictEqual(
+        WITNESS_NPCS.map((w) => w.voiceRecording.durationSec),
+        [27, 51, 37, 35, 42, 49]
+      );
+      assert.deepStrictEqual(
+        WITNESS_NPCS.map((w) => w.voiceRecording.assetPath),
+        [
+          '/audio/witnesses/pragati.mp3',
+          '/audio/witnesses/sakshi.mp3',
+          '/audio/witnesses/nivedya.mp3',
+          '/audio/witnesses/arti.mp3',
+          '/audio/witnesses/mahi.mp3',
+          '/audio/witnesses/kasak.mp3',
+        ]
+      );
+
+      const pragati = WITNESS_NPCS[0];
+      assert.strictEqual(resolveWitnessCaptionSegment(-0.1, pragati.captionSegments), null);
+      assert.strictEqual(resolveWitnessCaptionSegment(0, pragati.captionSegments)?.id, 'w1-01');
+      assert.strictEqual(resolveWitnessCaptionSegment(2.99, pragati.captionSegments)?.id, 'w1-01');
+      assert.strictEqual(resolveWitnessCaptionSegment(3.0, pragati.captionSegments)?.id, 'w1-02');
+      assert.strictEqual(resolveWitnessCaptionSegment(27.0, pragati.captionSegments), null);
+
+      const sakshi = WITNESS_NPCS[1];
+      assert.ok(sakshi.captionSegments[0].text.includes('Mango Dolly'));
+
+      const arti = WITNESS_NPCS[3];
+      assert.ok(arti.captionSegments[4].text.includes('Chaante maar doongi'));
+
+      const mahi = WITNESS_NPCS[4];
+      assert.ok(mahi.captionSegments[4].text.includes('1+1+1'));
+
+      const kasak = WITNESS_NPCS[5];
+      assert.ok(kasak.captionSegments[3].text.includes('aura farming kar rahe ho'));
+      // Gap between 0:34 and 0:35 must clear captions cleanly
+      assert.strictEqual(resolveWitnessCaptionSegment(33.9, kasak.captionSegments)?.id, 'w6-05');
+      assert.strictEqual(resolveWitnessCaptionSegment(34.5, kasak.captionSegments), null);
+      assert.strictEqual(resolveWitnessCaptionSegment(35.0, kasak.captionSegments)?.id, 'w6-06');
+
+      // No witness segment reveals birthday prematurely
+      for (const w of WITNESS_NPCS) {
+        const joined = w.captionSegments.map((s) => s.text.toLowerCase()).join(' ');
+        assert.strictEqual(joined.includes('birthday'), false);
+      }
     });
   });
 

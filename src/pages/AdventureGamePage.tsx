@@ -84,6 +84,7 @@ import {
 import { soundFx } from '../utils/audio';
 import { bgmManager, resolveMusicScene } from '../utils/musicManager';
 import { hallwayVoicePlayer } from '../utils/hallwayVoicePlayer';
+import { witnessAudioPlayer } from '../utils/witnessAudioPlayer';
 
 type RoomOverlay =
   | 'none'
@@ -161,6 +162,7 @@ export const AdventureGamePage: React.FC = () => {
   const [activeHallwayCue, setActiveHallwayCue] = useState<VoiceCaptionCue | null>(null);
   const [storyCaptionCue, setStoryCaptionCue] = useState<VoiceCaptionCue | null>(null);
   const [carAngleIndex, setCarAngleIndex] = useState(0);
+  const [liveWitnessPaused, setLiveWitnessPaused] = useState(false);
 
   // Proposal Choreography State
   const [proposalStep, setProposalStep] = useState<ProposalStep>('walking');
@@ -201,11 +203,13 @@ export const AdventureGamePage: React.FC = () => {
     bgmManager.setScene(currentMusicScene);
   }, [currentMusicScene]);
 
-  // Clean up background music & voice narration cleanly on unmount
+  // Clean up background music, hallway narration & witness recordings cleanly on unmount
   useEffect(() => {
     hallwayVoicePlayer.loadManifest();
+    witnessAudioPlayer.loadManifest();
     return () => {
       hallwayVoicePlayer.dispose();
+      witnessAudioPlayer.dispose();
       bgmManager.stopAll();
     };
   }, []);
@@ -262,56 +266,96 @@ export const AdventureGamePage: React.FC = () => {
     }
   }, [gameState.chapter]);
 
-  // Unified pause-aware timed caption/cutscene runner for 3D interviews, alert, car, reveal, date & club
+  // Mark Witness Interviewed & Record Clue
+  const handleMarkWitnessInterviewed = useCallback((w: WitnessData) => {
+    setGameState((prev) => {
+      if (prev.interviewedWitnessIds.includes(w.id)) return prev;
+      return {
+        ...prev,
+        interviewedWitnessIds: [...prev.interviewedWitnessIds, w.id],
+        collectedClueIds: prev.collectedClueIds.includes(w.associatedBoardCardId)
+          ? prev.collectedClueIds
+          : [...prev.collectedClueIds, w.associatedBoardCardId],
+      };
+    });
+  }, []);
+
+  // Live 3D Witness Interview: play real voice recording synced via audio.currentTime -> bottom-center captions
   useEffect(() => {
-    // 1. Live 3D Witness Interview captions (camera focused on 3D NPC)
-    if (gameState.chapter === 'investigation' && activeOverlay === 'witness' && selectedWitness) {
-      handleMarkWitnessInterviewed(selectedWitness);
-      const lines = [selectedWitness.introDialogue, ...selectedWitness.dialogueLines];
-      const cues: VoiceCaptionCue[] = lines.map((text, idx) => ({
-        id: `${selectedWitness.id}-live-${idx}`,
-        speaker: selectedWitness.shortName,
-        text,
-        audioAssetPath: selectedWitness.optionalVoiceNote.audioUrl || '',
-        startTimeSec: idx * 3.3,
-        endTimeSec: (idx + 1) * 3.3 - 0.15,
-        fallbackDurationSec: 3.15,
-      }));
-      const totalSec = lines.length * 3.3 + 0.4;
-      let elapsed = 0;
-      let lastMs = performance.now();
-      setStoryCaptionCue(cues[0] ?? null);
-
-      const onKey = (e: KeyboardEvent) => {
-        if (e.key === 'Escape') {
-          setActiveOverlay('none');
-          setSelectedWitness(null);
-          setStoryCaptionCue(null);
-        }
-      };
-      window.addEventListener('keydown', onKey);
-
-      const id = window.setInterval(() => {
-        const now = performance.now();
-        const dt = Math.min(0.25, Math.max(0, (now - lastMs) / 1000));
-        lastMs = now;
-        if (isPaused) return;
-        elapsed += dt;
-        const cue = resolveActiveNarrationCue(elapsed, cues);
-        setStoryCaptionCue((prev) => (prev?.id === cue?.id ? prev : cue));
-        if (elapsed >= totalSec) {
-          setStoryCaptionCue(null);
-          setActiveOverlay('none');
-          setSelectedWitness(null);
-        }
-      }, 75);
-
-      return () => {
-        window.clearInterval(id);
-        window.removeEventListener('keydown', onKey);
-      };
+    if (gameState.chapter !== 'investigation' || activeOverlay !== 'witness' || !selectedWitness) {
+      return;
     }
 
+    const targetWitness = selectedWitness;
+    handleMarkWitnessInterviewed(targetWitness);
+    setLiveWitnessPaused(false);
+
+    const unsub = witnessAudioPlayer.subscribe((snap) => {
+      if (snap.witnessId !== targetWitness.id) return;
+      if (snap.activeSegment) {
+        const seg = snap.activeSegment;
+        setStoryCaptionCue((prev) =>
+          prev?.id === seg.id
+            ? prev
+            : {
+                id: seg.id,
+                speaker: `${targetWitness.shortName} • ${targetWitness.relationship}`,
+                text: seg.text,
+                audioAssetPath: targetWitness.voiceRecording.assetPath,
+                startTimeSec: seg.startTimeSec,
+                endTimeSec: seg.endTimeSec,
+                fallbackDurationSec: seg.endTimeSec - seg.startTimeSec,
+              }
+        );
+      } else {
+        setStoryCaptionCue(null);
+      }
+    });
+
+    const unsubEnded = witnessAudioPlayer.onEnded((endedId) => {
+      if (endedId !== targetWitness.id) return;
+      setStoryCaptionCue(null);
+      setActiveOverlay('none');
+      setSelectedWitness(null);
+    });
+
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        soundFx.playKeypress();
+        witnessAudioPlayer.stop();
+        setStoryCaptionCue(null);
+        setActiveOverlay('none');
+        setSelectedWitness(null);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+
+    void witnessAudioPlayer.playWitness(targetWitness);
+
+    return () => {
+      unsub();
+      unsubEnded();
+      window.removeEventListener('keydown', onKey);
+      witnessAudioPlayer.stop();
+      setStoryCaptionCue(null);
+      setLiveWitnessPaused(false);
+    };
+  }, [gameState.chapter, activeOverlay, selectedWitness?.id, handleMarkWitnessInterviewed]);
+
+  // Pause / resume active live witness audio cleanly without resetting playback timestamp
+  useEffect(() => {
+    if (gameState.chapter !== 'investigation' || activeOverlay !== 'witness' || !selectedWitness) {
+      return;
+    }
+    if (isPaused || liveWitnessPaused) {
+      witnessAudioPlayer.pause();
+    } else {
+      witnessAudioPlayer.resume();
+    }
+  }, [isPaused, liveWitnessPaused, gameState.chapter, activeOverlay, selectedWitness?.id]);
+
+  // Unified pause-aware timed caption/cutscene runner for alert, car, reveal, date & club
+  useEffect(() => {
     // 2. Casual Mystery Man room hint caption (auto-dismisses cleanly)
     if (gameState.chapter === 'investigation' && activeOverlay === 'colleague') {
       const hintCue: VoiceCaptionCue = {
@@ -442,15 +486,33 @@ export const AdventureGamePage: React.FC = () => {
     dateStage,
   ]);
 
-  // Camera focus override when inspecting stations in the Investigation Room
+  // Camera focus override when inspecting stations or conversing with a witness
   const getRoomCameraOverride = () => {
     if (activeOverlay === 'witness' && selectedWitness) {
       const [wx, , wz] = selectedWitness.position;
-      const forwardX = Math.sin(selectedWitness.rotation);
-      const forwardZ = Math.cos(selectedWitness.rotation);
+      const px = playerPosRef.current.x;
+      const pz = playerPosRef.current.z;
+      const dx = px - wx;
+      const dz = pz - wz;
+      const rawDist = Math.hypot(dx, dz);
+      const nx = rawDist > 0.05 ? dx / rawDist : Math.sin(selectedWitness.rotation);
+      const nz = rawDist > 0.05 ? dz / rawDist : Math.cos(selectedWitness.rotation);
+      const frameDist = rawDist > 3.6 ? 1.85 : Math.max(1.1, rawDist);
+      const anchorPx = wx + nx * frameDist;
+      const anchorPz = wz + nz * frameDist;
+      const perpX = -nz;
+      const perpZ = nx;
+      const camX = Math.max(
+        INVESTIGATION_ROOM_BOUNDS.minX + 0.5,
+        Math.min(INVESTIGATION_ROOM_BOUNDS.maxX - 0.5, anchorPx + nx * 1.9 + perpX * 1.15)
+      );
+      const camZ = Math.max(
+        INVESTIGATION_ROOM_BOUNDS.minZ + 0.5,
+        Math.min(INVESTIGATION_ROOM_BOUNDS.maxZ - 0.5, anchorPz + nz * 1.9 + perpZ * 1.15)
+      );
       return {
-        position: [wx + forwardX * 2.6, 1.85, wz + forwardZ * 2.6] as [number, number, number],
-        lookAt: [wx, 1.35, wz] as [number, number, number],
+        position: [camX, 1.92, camZ] as [number, number, number],
+        lookAt: [(wx + anchorPx) * 0.5, 1.28, (wz + anchorPz) * 0.5] as [number, number, number],
       };
     }
     if (activeOverlay === 'witness_desk') {
@@ -515,20 +577,6 @@ export const AdventureGamePage: React.FC = () => {
     }
     return null;
   };
-
-  // Mark Witness Interviewed & Record Clue
-  const handleMarkWitnessInterviewed = useCallback((w: WitnessData) => {
-    setGameState((prev) => {
-      if (prev.interviewedWitnessIds.includes(w.id)) return prev;
-      return {
-        ...prev,
-        interviewedWitnessIds: [...prev.interviewedWitnessIds, w.id],
-        collectedClueIds: prev.collectedClueIds.includes(w.associatedBoardCardId)
-          ? prev.collectedClueIds
-          : [...prev.collectedClueIds, w.associatedBoardCardId],
-      };
-    });
-  }, []);
 
   const handleMarkMysteryRecordingPlayed = useCallback(() => {
     setGameState((prev) =>
@@ -786,6 +834,7 @@ export const AdventureGamePage: React.FC = () => {
   const handleRestartAdventure = () => {
     soundFx.playKeypress();
     hallwayVoicePlayer.stop();
+    witnessAudioPlayer.stop();
     const clean = resetGameState();
     narrationElapsedRef.current = 0;
     doorWaitStartRef.current = null;
@@ -954,6 +1003,7 @@ export const AdventureGamePage: React.FC = () => {
                   isTalking={activeOverlay === 'witness' && selectedWitness?.id === w.id}
                   isInterviewed={gameState.interviewedWitnessIds.includes(w.id)}
                   showLabel={activeOverlay === 'none' && gameState.chapter === 'investigation' && !roomEntryActive && !isPaused}
+                  playerPosRef={playerPosRef}
                   onSelect={(witness) => {
                     soundFx.playInspect();
                     setSelectedWitness(witness);
@@ -1284,18 +1334,42 @@ export const AdventureGamePage: React.FC = () => {
           <CinematicSubtitles cue={storyCaptionCue} />
         )}
 
-      {/* Subtle Done Pill when listening to 3D Witness in Studio */}
+      {/* Lightweight Recording Controls during 3D Witness Interview (No Dialogue Panel) */}
       {gameState.chapter === 'investigation' && activeOverlay === 'witness' && selectedWitness && (
-        <div className="fixed bottom-28 left-1/2 -translate-x-1/2 z-30 pointer-events-auto flex items-center space-x-2">
+        <div className="fixed top-16 left-1/2 -translate-x-1/2 z-30 pointer-events-auto flex flex-wrap items-center justify-center gap-2">
           <button
             type="button"
             onClick={() => {
               soundFx.playKeypress();
+              setLiveWitnessPaused((p) => !p);
+            }}
+            className="px-3.5 py-1.5 rounded-full bg-[#241812]/85 hover:bg-[#3a261c] text-[#faf6f0] border border-[#d4af37]/70 font-mono text-[11px] font-bold shadow-lg flex items-center space-x-1.5"
+          >
+            {liveWitnessPaused ? <Play className="w-3 h-3" /> : <Pause className="w-3 h-3" />}
+            <span>{liveWitnessPaused ? 'RESUME VOICE' : 'PAUSE VOICE'}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              soundFx.playInspect();
+              setLiveWitnessPaused(false);
+              witnessAudioPlayer.replay();
+            }}
+            className="px-3.5 py-1.5 rounded-full bg-[#241812]/85 hover:bg-[#3a261c] text-[#faf6f0] border border-[#d4af37]/70 font-mono text-[11px] font-bold shadow-lg flex items-center space-x-1.5"
+          >
+            <RotateCcw className="w-3 h-3" />
+            <span>REPLAY</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              soundFx.playKeypress();
+              witnessAudioPlayer.stop();
               setStoryCaptionCue(null);
               setActiveOverlay('none');
               setSelectedWitness(null);
             }}
-            className="px-4 py-1.5 rounded-full bg-[#241812]/85 hover:bg-[#8b3a2b] text-[#faf6f0] border border-[#d4af37]/75 font-mono text-[11px] font-bold shadow-lg"
+            className="px-4 py-1.5 rounded-full bg-[#8b3a2b]/95 hover:bg-[#a64534] text-[#faf6f0] border border-[#d4af37]/80 font-mono text-[11px] font-bold shadow-lg"
           >
             FINISH INTERVIEW (SAVED TO DESK)
           </button>

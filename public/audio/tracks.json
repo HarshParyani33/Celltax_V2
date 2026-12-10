@@ -1,6 +1,14 @@
 {
-  "note": "Optional map of local royalty-free MP3/OGG soundtrack, voice narration, and evidence tape overrides.",
+  "note": "Optional map of local royalty-free MP3/OGG soundtrack, voice narration, witness recordings, and evidence tape overrides.",
   "availableTracks": {},
   "availableVoiceNarration": {},
+  "availableWitnessAudio": {
+    "witness-01": "/audio/witnesses/pragati.mp3",
+    "witness-02": "/audio/witnesses/sakshi.mp3",
+    "witness-03": "/audio/witnesses/nivedya.mp3",
+    "witness-04": "/audio/witnesses/arti.mp3",
+    "witness-05": "/audio/witnesses/mahi.mp3",
+    "witness-06": "/audio/witnesses/kasak.mp3"
+  },
   "availableEvidenceAudio": {}
 }

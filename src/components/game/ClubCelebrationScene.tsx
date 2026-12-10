@@ -20,13 +20,13 @@ const FRIEND_DANCE_SLOTS: {
   emote: string;
 }[] = [
   // Left Trio — clustered naturally facing inward toward center & friends
-  { witnessIdx: 0, pos: [-2.85, 0, -1.45], rotY: 0.92, danceAnim: 'dance_sway', emote: '♪' },
-  { witnessIdx: 1, pos: [-1.62, 0, -3.05], rotY: 0.38, danceAnim: 'dance_hands_up', emote: '★' },
-  { witnessIdx: 4, pos: [-2.25, 0, 0.72], rotY: 2.35, danceAnim: 'dance_happy', emote: '♥' },
+  { witnessIdx: 1, pos: [-2.85, 0, -1.45], rotY: 0.92, danceAnim: 'dance_sway', emote: '♪' },      // Sakshi
+  { witnessIdx: 4, pos: [-1.62, 0, -3.05], rotY: 0.38, danceAnim: 'dance_hands_up', emote: '★' },  // Mahi
+  { witnessIdx: 2, pos: [-2.25, 0, 0.72], rotY: 2.35, danceAnim: 'dance_happy', emote: '♥' },      // Nivedya
   // Right Trio — clustered naturally opposite left trio
-  { witnessIdx: 2, pos: [1.62, 0, -3.05], rotY: -0.38, danceAnim: 'dance_bounce', emote: '♫' },
-  { witnessIdx: 3, pos: [2.85, 0, -1.45], rotY: -0.92, danceAnim: 'dance_groove', emote: '✦' },
-  { witnessIdx: 5, pos: [2.25, 0, 0.72], rotY: -2.35, danceAnim: 'dance_spin', emote: '👏' },
+  { witnessIdx: 5, pos: [1.62, 0, -3.05], rotY: -0.38, danceAnim: 'dance_bounce', emote: '♫' },    // Kasak
+  { witnessIdx: 3, pos: [2.85, 0, -1.45], rotY: -0.92, danceAnim: 'dance_groove', emote: '✦' },    // Arti
+  { witnessIdx: 0, pos: [2.25, 0, 0.72], rotY: -2.35, danceAnim: 'dance_spin', emote: '👏' },      // Pragati
 ];
 
 const BACKGROUND_CLUB_GUESTS: {

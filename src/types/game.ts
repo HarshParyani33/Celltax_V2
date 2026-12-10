@@ -54,6 +54,14 @@ export type InteractiveStationType =
   | 'evidence_board'
   | 'colleague';
 
+export interface WitnessCaptionSegment {
+  id: string;
+  startTimeSec: number;
+  endTimeSec: number;
+  timeLabel: string;
+  text: string;
+}
+
 export interface WitnessData {
   id: string;
   index: number;
@@ -65,17 +73,16 @@ export interface WitnessData {
   jacketColorName: string;
   accessoryLabel: string;
   personality: string;
-  introDialogue: string;
-  dialogueLines: string[];
-  personalMemory: string;
-  evidenceClue: string;
-  optionalVoiceNote: {
-    title: string;
-    duration: string;
-    transcript: string;
-    audioUrl?: string;
-    speakerCue?: string;
+  voiceRecording: {
+    assetPath: string;
+    durationSec: number;
+    durationLabel: string;
+    format: 'mp3' | 'mp4';
   };
+  captionSegments: WitnessCaptionSegment[];
+  evidenceSummary: string;
+  evidenceClue: string;
+  scrapbookConnectionTitle: string;
   associatedScrapbookPageId: string;
   associatedBoardCardId: string;
   position: [number, number, number];
