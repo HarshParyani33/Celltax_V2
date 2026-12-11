@@ -24,6 +24,10 @@ interface ActiveTrackHandle {
   cleanupTimeout: number | null;
 }
 
+function customUrlOrDefaultFade(sceneId: MusicSceneId): number {
+  return sceneId === 'dinner_date' || sceneId === 'club_disco' ? 0.3 : 1.05;
+}
+
 class MusicManager {
   private masterGain: GainNode | null = null;
   private activeHandle: ActiveTrackHandle | null = null;
@@ -31,6 +35,7 @@ class MusicManager {
   private desiredScene: MusicSceneId = 'menu';
   private manifestChecked = false;
   private availableFiles: Partial<Record<MusicSceneId, string>> = {};
+  private preloadedAudio: Partial<Record<MusicSceneId, HTMLAudioElement>> = {};
   private unsubscribeAudioPrefs: (() => void) | null = null;
 
   constructor() {
@@ -166,6 +171,18 @@ class MusicManager {
     this.startTrack(sceneId, ctx);
   }
 
+  public async preloadScene(sceneId: MusicSceneId): Promise<void> {
+    await this.ensureManifest();
+    const url = this.availableFiles[sceneId];
+    if (!url || typeof Audio === 'undefined' || this.preloadedAudio[sceneId]) return;
+    const pre = new Audio(url);
+    pre.preload = 'auto';
+    pre.loop = true;
+    pre.crossOrigin = 'anonymous';
+    pre.load();
+    this.preloadedAudio[sceneId] = pre;
+  }
+
   private async startTrack(sceneId: MusicSceneId, ctx: AudioContext) {
     await this.ensureManifest();
 
@@ -177,8 +194,9 @@ class MusicManager {
     const master = this.getOrCreateMasterGain(ctx);
     const channelGain = ctx.createGain();
     const now = ctx.currentTime;
+    const fadeInSec = customUrlOrDefaultFade(sceneId);
     channelGain.gain.setValueAtTime(0.0001, now);
-    channelGain.gain.linearRampToValueAtTime(1.0, now + 1.05);
+    channelGain.gain.linearRampToValueAtTime(1.0, now + fadeInSec);
     channelGain.connect(master);
 
     const handle: ActiveTrackHandle = {
@@ -193,9 +211,12 @@ class MusicManager {
     const customUrl = this.availableFiles[sceneId];
     if (customUrl && typeof Audio !== 'undefined') {
       try {
-        const audio = new Audio(customUrl);
+        const pre = this.preloadedAudio[sceneId];
+        delete this.preloadedAudio[sceneId];
+        const audio = pre ?? new Audio(customUrl);
         audio.loop = true;
         audio.crossOrigin = 'anonymous';
+        audio.currentTime = 0;
         const srcNode = ctx.createMediaElementSource(audio);
         srcNode.connect(channelGain);
         handle.audioEl = audio;

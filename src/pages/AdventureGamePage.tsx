@@ -798,6 +798,7 @@ export const AdventureGamePage: React.FC = () => {
   // Proposal Choice Handlers (Rotating NOT YET loop, YES -> Dinner -> Club, NO -> Direct Club)
   const handleProposalAccept = () => {
     soundFx.playCelebration();
+    void bgmManager.preloadScene('dinner_date');
     setProposalStep('accepted');
     setStoryCaptionCue(PROPOSAL_ACCEPTED_CUE);
     hallwayVoicePlayer.syncCue(PROPOSAL_ACCEPTED_CUE.id, false);

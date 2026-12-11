@@ -986,7 +986,7 @@ export const DATE_GALLERY_PLACEHOLDERS = [
     title: 'The Ishu Effect',
     caption: '[a photo of You]',
     tint: '#d9e5d6',
-    imageUrl: '/images/memories/date-photo-3.png',
+    imageUrl: '/images/memories/date-photo-3.webp',
     tag: 'KEEPSAKE',
   },
 ];

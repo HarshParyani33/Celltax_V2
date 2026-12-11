@@ -31,5 +31,7 @@
     "witness-06": "/audio/witnesses/kasak.mp3",
     "file-07-unidentified": "/audio/evidence/file_07_unidentified.mp3"
   },
-  "availableEvidenceAudio": {}
+  "availableEvidenceAudio": {
+    "file-07-unidentified": "/audio/evidence/file_07_unidentified.mp3"
+  }
 }

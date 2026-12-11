@@ -96,7 +96,7 @@ export const MysteryRecordingModal: React.FC<MysteryRecordingModalProps> = ({
     setPlayCount((c) => c + 1);
     onMarkPlayed();
 
-    const realSrc = registeredSrcRef.current;
+    const realSrc = registeredSrcRef.current || recording.audioAssetPath;
     if (realSrc && typeof Audio !== 'undefined') {
       const el = new Audio(realSrc);
       el.muted = soundFx.getMuted();
