@@ -78,6 +78,25 @@ const StylizedPortraitSVG: React.FC<{ witness: WitnessData }> = ({ witness }) =>
   );
 };
 
+const WitnessPhotoOrAvatar: React.FC<{ witness: WitnessData }> = ({ witness }) => {
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    setFailed(false);
+  }, [witness.id, witness.photoUrl]);
+
+  if (witness.photoUrl && !failed) {
+    return (
+      <img
+        src={witness.photoUrl}
+        alt={witness.displayName}
+        onError={() => setFailed(true)}
+        className="w-full h-full object-cover"
+      />
+    );
+  }
+  return <StylizedPortraitSVG witness={witness} />;
+};
+
 export const WitnessDialogueModal: React.FC<WitnessDialogueModalProps> = ({
   mode,
   activeWitness,
@@ -239,7 +258,7 @@ export const WitnessDialogueModal: React.FC<WitnessDialogueModalProps> = ({
                         </div>
 
                         <div className="w-16 h-16 rounded-xl overflow-hidden border border-[#d8c8b4] mx-auto">
-                          <StylizedPortraitSVG witness={w} />
+                          <WitnessPhotoOrAvatar witness={w} />
                         </div>
 
                         <div>
@@ -322,7 +341,7 @@ export const WitnessDialogueModal: React.FC<WitnessDialogueModalProps> = ({
               <div className="md:col-span-4 space-y-4">
                 <div className="p-3 bg-white rounded-2xl border-2 border-[#d8c8b4] shadow-sm space-y-2">
                   <div className="aspect-square rounded-xl overflow-hidden border border-[#e8dcce]">
-                    <StylizedPortraitSVG witness={activeWitness} />
+                    <WitnessPhotoOrAvatar witness={activeWitness} />
                   </div>
                   <div className="text-center pt-1">
                     <div className="font-editorial font-bold text-base text-[#38261e]">

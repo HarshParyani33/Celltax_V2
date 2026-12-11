@@ -69,9 +69,13 @@ export const ClubCelebrationScene: React.FC<ClubCelebrationSceneProps> = ({
   const eqRefs = useRef<(THREE.Mesh | null)[]>([]);
   const cinematicCamRef = useRef<CameraOverride | null>(null);
   const scriptedPlayerRef = useRef<ScriptedPlayerMotion | null>(null);
+  const playerPosRef = useRef(new THREE.Vector3(isYesEnding ? 0.72 : 0, 0, 2.8));
+  const mysteryManRef = useRef<THREE.Group>(null);
+  const sakshiRef = useRef<THREE.Group>(null);
 
   const [introPhase, setIntroPhase] = useState<'establishing' | 'friends' | 'party'>('establishing');
   const elapsedIntroRef = useRef(0);
+  const isSpinningWithPartner = introPhase === 'party' && playerDanceMove === 'dance_twirl_follow';
 
   const clubObstacles = useMemo<RoomObstacle[]>(() => {
     const base: RoomObstacle[] = [
@@ -205,6 +209,34 @@ export const ClubCelebrationScene: React.FC<ClubCelebrationSceneProps> = ({
         scriptedPlayerRef.current = null;
         cinematicCamRef.current = null;
       }
+    }
+
+    // Smoothly step partner (YES) or Sakshi friend (NO) beside her for overhead hand-hold spin
+    const spinMoveLerp = Math.min(1, delta * 5.0);
+    if (isYesEnding && mysteryManRef.current) {
+      const targetX = isSpinningWithPartner ? playerPosRef.current.x - 0.68 : -0.78;
+      const targetZ = isSpinningWithPartner ? playerPosRef.current.z : -0.45;
+      mysteryManRef.current.position.x = THREE.MathUtils.lerp(mysteryManRef.current.position.x, targetX, spinMoveLerp);
+      mysteryManRef.current.position.z = THREE.MathUtils.lerp(mysteryManRef.current.position.z, targetZ, spinMoveLerp);
+      const wantedRot = isSpinningWithPartner
+        ? Math.atan2(playerPosRef.current.x - mysteryManRef.current.position.x, playerPosRef.current.z - mysteryManRef.current.position.z)
+        : 0.58;
+      let rDiff = wantedRot - mysteryManRef.current.rotation.y;
+      while (rDiff > Math.PI) rDiff -= Math.PI * 2;
+      while (rDiff < -Math.PI) rDiff += Math.PI * 2;
+      mysteryManRef.current.rotation.y += rDiff * spinMoveLerp;
+    } else if (!isYesEnding && sakshiRef.current) {
+      const targetX = isSpinningWithPartner ? playerPosRef.current.x - 0.68 : -2.85;
+      const targetZ = isSpinningWithPartner ? playerPosRef.current.z : -1.45;
+      sakshiRef.current.position.x = THREE.MathUtils.lerp(sakshiRef.current.position.x, targetX, spinMoveLerp);
+      sakshiRef.current.position.z = THREE.MathUtils.lerp(sakshiRef.current.position.z, targetZ, spinMoveLerp);
+      const wantedRot = isSpinningWithPartner
+        ? Math.atan2(playerPosRef.current.x - sakshiRef.current.position.x, playerPosRef.current.z - sakshiRef.current.position.z)
+        : 0.92;
+      let rDiff = wantedRot - sakshiRef.current.rotation.y;
+      while (rDiff > Math.PI) rDiff -= Math.PI * 2;
+      while (rDiff < -Math.PI) rDiff += Math.PI * 2;
+      sakshiRef.current.rotation.y += rDiff * spinMoveLerp;
     }
   });
 
@@ -560,16 +592,18 @@ export const ClubCelebrationScene: React.FC<ClubCelebrationSceneProps> = ({
       {FRIEND_DANCE_SLOTS.map((slot) => {
         const w = WITNESS_NPCS[slot.witnessIdx];
         if (!w) return null;
+        const isSakshiTwirlLead = !isYesEnding && isSpinningWithPartner && w.shortName === 'Sakshi';
         return (
           <group
             key={w.id}
+            ref={w.shortName === 'Sakshi' ? sakshiRef : undefined}
             position={slot.pos}
             rotation={[0, slot.rotY, 0]}
             name={`club-friend-${w.shortName.toLowerCase()}`}
           >
             <Character
               modelPath={w.modelUrl}
-              animationState={slot.danceAnim}
+              animationState={isSakshiTwirlLead ? 'dance_twirl_lead' : slot.danceAnim}
               heldProp="none"
             />
             <Html position={[0, 2.38, 0]} center zIndexRange={[8, 0]}>
@@ -596,12 +630,14 @@ export const ClubCelebrationScene: React.FC<ClubCelebrationSceneProps> = ({
         isControlLocked={isIntroLocked}
         cinematicCameraRef={cinematicCamRef}
         scriptedMoveRef={scriptedPlayerRef}
+        externalPosRef={playerPosRef}
         idleAnimState={introPhase === 'party' ? playerDanceMove : 'idle'}
         characterVariation={isYesEnding ? 'girl_prom_dress' : 'girl_investigator'}
       />
 
       {isYesEnding && (
         <group
+          ref={mysteryManRef}
           position={[-0.78, 0, -0.45]}
           rotation={[0, 0.58, 0]}
           name="clubMysteryMan"
@@ -609,7 +645,7 @@ export const ClubCelebrationScene: React.FC<ClubCelebrationSceneProps> = ({
           <Character
             modelPath="/models/characters/player_investigator.glb"
             characterVariation="boy_formal_suit"
-            animationState="dance_partner"
+            animationState={isSpinningWithPartner ? 'dance_twirl_lead' : 'dance_partner'}
           />
         </group>
       )}

@@ -408,11 +408,11 @@ export const CompanionController: React.FC<CompanionControllerProps> = ({
   const labelText =
     mode === 'hallway'
       ? hallwayDoorReady
-        ? 'MYSTERY MAN: RIGHT INSIDE'
-        : 'MYSTERY MAN'
+        ? 'PARTNER: RIGHT INSIDE'
+        : 'PARTNER'
       : puzzleSolved
       ? 'PARTNER: WAIT—!'
-      : 'MYSTERY MAN (PARTNER)';
+      : 'PARTNER';
 
   return (
     <group

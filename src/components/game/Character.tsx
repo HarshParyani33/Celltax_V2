@@ -612,6 +612,45 @@ useFrame((_, delta) => {
     rightArm.rotation.z = THREE.MathUtils.lerp(rightArm.rotation.z, 0.28, dtLerp);
     leftLeg.rotation.x = THREE.MathUtils.lerp(leftLeg.rotation.x, b * 0.24, dtLerp);
     rightLeg.rotation.x = THREE.MathUtils.lerp(rightLeg.rotation.x, -b * 0.24, dtLerp);
+  } else if (animationState === 'dance_twirl_lead') {
+    const sway = Math.sin(t * 2.8);
+    const step = Math.sin(t * 5.6);
+    torso.position.y = THREE.MathUtils.lerp(torso.position.y, PIVOT_COORDS.torso[1] + Math.abs(step) * 0.045, dtLerp);
+    torso.rotation.y = THREE.MathUtils.lerp(torso.rotation.y, sway * 0.14, dtLerp);
+    torso.rotation.z = THREE.MathUtils.lerp(torso.rotation.z, sway * 0.05, dtLerp);
+    head.rotation.x = THREE.MathUtils.lerp(head.rotation.x, -0.06, dtLerp);
+    head.rotation.y = THREE.MathUtils.lerp(head.rotation.y, sway * 0.1, dtLerp);
+    // Raise right arm high overhead to hold & guide her spinning hand from above
+    rightArm.rotation.x = THREE.MathUtils.lerp(rightArm.rotation.x, -2.42 + sway * 0.08, dtLerp * 1.5);
+    rightArm.rotation.y = THREE.MathUtils.lerp(rightArm.rotation.y, Math.cos(t * 2.8) * 0.16, dtLerp * 1.5);
+    rightArm.rotation.z = THREE.MathUtils.lerp(rightArm.rotation.z, -0.22, dtLerp * 1.5);
+    leftArm.rotation.x = THREE.MathUtils.lerp(leftArm.rotation.x, -0.45 + step * 0.14, dtLerp);
+    leftArm.rotation.z = THREE.MathUtils.lerp(leftArm.rotation.z, -0.24, dtLerp);
+    leftLeg.rotation.x = THREE.MathUtils.lerp(leftLeg.rotation.x, step * 0.14, dtLerp);
+    rightLeg.rotation.x = THREE.MathUtils.lerp(rightLeg.rotation.x, -step * 0.14, dtLerp);
+  } else if (animationState === 'dance_twirl_follow') {
+    const hop = Math.abs(Math.sin(t * 5.6));
+    const step = Math.sin(t * 5.6);
+    torso.position.y = THREE.MathUtils.lerp(torso.position.y, PIVOT_COORDS.torso[1] + hop * 0.06, dtLerp * 1.4);
+    torso.rotation.z = THREE.MathUtils.lerp(torso.rotation.z, Math.sin(t * 2.8) * 0.06, dtLerp);
+    torso.rotation.y = THREE.MathUtils.lerp(torso.rotation.y, 0, dtLerp);
+    head.rotation.x = THREE.MathUtils.lerp(head.rotation.x, -0.08, dtLerp);
+    head.rotation.y = THREE.MathUtils.lerp(head.rotation.y, 0, dtLerp);
+    // Right hand raised straight up overhead to meet partner/friend's hand while spinning
+    rightArm.rotation.x = THREE.MathUtils.lerp(rightArm.rotation.x, -2.85, dtLerp * 1.8);
+    rightArm.rotation.z = THREE.MathUtils.lerp(rightArm.rotation.z, -0.14, dtLerp * 1.8);
+    // Left arm extended gracefully out for balance during the twirl
+    leftArm.rotation.x = THREE.MathUtils.lerp(leftArm.rotation.x, -0.65, dtLerp * 1.4);
+    leftArm.rotation.z = THREE.MathUtils.lerp(leftArm.rotation.z, -0.68, dtLerp * 1.4);
+    leftLeg.rotation.x = THREE.MathUtils.lerp(leftLeg.rotation.x, step * 0.22, dtLerp * 1.4);
+    rightLeg.rotation.x = THREE.MathUtils.lerp(rightLeg.rotation.x, -step * 0.22, dtLerp * 1.4);
+  }
+
+  // Smooth full-body spin when being twirled overhead, or return cleanly to 0
+  if (animationState === 'dance_twirl_follow') {
+    rootObject.rotation.y = (t * 2.8) % (Math.PI * 2);
+  } else {
+    rootObject.rotation.y = THREE.MathUtils.lerp(rootObject.rotation.y, 0, dtLerp * 1.4);
   }
 
   leftLeg.position.y = THREE.MathUtils.lerp(leftLeg.position.y, targetLeftLegY, dtLerp);

@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { motion } from 'framer-motion';
 import { X, Heart, Camera, Sparkles, RotateCcw } from 'lucide-react';
 import {
@@ -12,6 +12,7 @@ interface FinalBirthdayOverlayProps {
   datePhotoTaken: boolean;
   onClose: () => void;
   onReplay: () => void;
+  onReturnToProposal?: () => void;
 }
 
 export const FinalBirthdayOverlay: React.FC<FinalBirthdayOverlayProps> = ({
@@ -19,7 +20,9 @@ export const FinalBirthdayOverlay: React.FC<FinalBirthdayOverlayProps> = ({
   datePhotoTaken,
   onClose,
   onReplay,
+  onReturnToProposal,
 }) => {
+  const [failedIds, setFailedIds] = useState<Record<string, boolean>>({});
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 bg-[#2d2016]/75 backdrop-blur-md"
@@ -99,13 +102,26 @@ export const FinalBirthdayOverlay: React.FC<FinalBirthdayOverlayProps> = ({
                 className="bg-white p-3 pb-5 rounded-xl border border-[#e4d8c8] shadow-md transform hover:-rotate-1 transition-transform"
               >
                 <div
-                  className="aspect-[4/3] rounded-lg flex flex-col items-center justify-center p-3 text-center border border-[#e4d8c8]"
+                  className="aspect-[4/3] rounded-lg flex flex-col items-center justify-center overflow-hidden text-center border border-[#e4d8c8]"
                   style={{ backgroundColor: item.tint }}
                 >
-                  <Camera className="w-7 h-7 text-[#38261e]/45 mb-1.5" />
-                  <div className="text-[10px] font-mono font-bold text-[#38261e]/75 uppercase">
-                    {item.tag}
-                  </div>
+                  {item.imageUrl && !failedIds[item.id] ? (
+                    <img
+                      src={item.imageUrl}
+                      alt={item.title}
+                      onError={() =>
+                        setFailedIds((prev) => ({ ...prev, [item.id]: true }))
+                      }
+                      className="w-full h-full object-cover"
+                    />
+                  ) : (
+                    <div className="p-3 flex flex-col items-center justify-center">
+                      <Camera className="w-7 h-7 text-[#38261e]/45 mb-1.5" />
+                      <div className="text-[10px] font-mono font-bold text-[#38261e]/75 uppercase">
+                        {item.tag}
+                      </div>
+                    </div>
+                  )}
                 </div>
                 <div className="mt-3 text-center space-y-1">
                   <div className="font-serif font-bold text-sm text-[#38261e]">
@@ -122,17 +138,30 @@ export const FinalBirthdayOverlay: React.FC<FinalBirthdayOverlayProps> = ({
 
         {/* Footer Actions */}
         <div className="pt-4 border-t border-[#e4d8c8] flex flex-wrap items-center justify-between gap-3">
-          <button
-            type="button"
-            onClick={() => {
-              soundFx.playKeypress();
-              onReplay();
-            }}
-            className="px-5 py-2.5 rounded-full bg-[#f5ede2] hover:bg-[#ebdccb] border border-[#d8c8b4] text-[#38261e] font-mono text-xs font-bold flex items-center space-x-2"
-          >
-            <RotateCcw className="w-4 h-4" />
-            <span>REPLAY ADVENTURE</span>
-          </button>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => {
+                soundFx.playKeypress();
+                onReplay();
+              }}
+              className="px-5 py-2.5 rounded-full bg-[#f5ede2] hover:bg-[#ebdccb] border border-[#d8c8b4] text-[#38261e] font-mono text-xs font-bold flex items-center space-x-2"
+            >
+              <RotateCcw className="w-4 h-4" />
+              <span>REPLAY ADVENTURE</span>
+            </button>
+
+            {!acceptedProposal && onReturnToProposal && (
+              <button
+                type="button"
+                onClick={onReturnToProposal}
+                className="px-5 py-2.5 rounded-full bg-[#fae8e6] hover:bg-[#f5d3cf] border border-[#d98a8c] text-[#8b3a2b] font-mono text-xs font-bold flex items-center space-x-2"
+              >
+                <Heart className="w-4 h-4 fill-[#c25e5e] text-[#c25e5e]" />
+                <span>BACK TO PROPOSAL</span>
+              </button>
+            )}
+          </div>
 
           <button
             type="button"

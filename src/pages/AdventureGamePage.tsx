@@ -164,6 +164,10 @@ export const AdventureGamePage: React.FC = () => {
   const [carAngleIndex, setCarAngleIndex] = useState(0);
   const [liveWitnessPaused, setLiveWitnessPaused] = useState(false);
   const [returnToCrosswordAfterScrapbook, setReturnToCrosswordAfterScrapbook] = useState(false);
+  const isPausedRef = useRef(isPaused);
+  isPausedRef.current = isPaused;
+  const activeOverlayRef = useRef(activeOverlay);
+  activeOverlayRef.current = activeOverlay;
 
   // Proposal Choreography State
   const [proposalStep, setProposalStep] = useState<ProposalStep>('walking');
@@ -192,7 +196,7 @@ export const AdventureGamePage: React.FC = () => {
       : gameState.chapter === 'club_celebration'
         ? showFinalLetter
           ? 'birthday_letter'
-          : 'dinner_date'
+          : 'club_disco'
         : resolveMusicScene({
           chapter: gameState.chapter,
           activeOverlay,
@@ -230,11 +234,17 @@ export const AdventureGamePage: React.FC = () => {
       lastTickMs = now;
 
       if (isPaused || hallwayStage === 'door_opening') {
-        hallwayVoicePlayer.syncCue(activeHallwayCue?.id ?? null, isPaused);
+        hallwayVoicePlayer.syncCue('hallway-scene', true);
         return;
       }
 
-      narrationElapsedRef.current += dt;
+      hallwayVoicePlayer.syncCue('hallway-scene', false);
+      const realTime =
+        hallwayVoicePlayer.getActiveCueId() === 'hallway-scene'
+          ? hallwayVoicePlayer.getCurrentTimeSec()
+          : null;
+      narrationElapsedRef.current =
+        realTime !== null ? Math.max(narrationElapsedRef.current, realTime) : narrationElapsedRef.current + dt;
 
       // If player reached door early before final line starts, conclude gracefully onto Line 5
       if (hallwayNearDoor && narrationElapsedRef.current < HALLWAY_FINAL_CUE_START_SEC) {
@@ -250,7 +260,6 @@ export const AdventureGamePage: React.FC = () => {
       const elapsed = narrationElapsedRef.current;
       const cue = resolveActiveNarrationCue(elapsed, HALLWAY_NARRATION_CUES);
       setActiveHallwayCue((prev) => (prev?.id === cue?.id ? prev : cue));
-      hallwayVoicePlayer.syncCue(cue?.id ?? null, false);
 
       if (hallwayNearDoor && elapsed >= HALLWAY_FINAL_CUE_START_SEC) {
         setDoorReadyToOpen(true);
@@ -299,14 +308,14 @@ export const AdventureGamePage: React.FC = () => {
           prev?.id === seg.id
             ? prev
             : {
-                id: seg.id,
-                speaker: `${targetWitness.shortName} • ${targetWitness.relationship}`,
-                text: seg.text,
-                audioAssetPath: targetWitness.voiceRecording.assetPath,
-                startTimeSec: seg.startTimeSec,
-                endTimeSec: seg.endTimeSec,
-                fallbackDurationSec: seg.endTimeSec - seg.startTimeSec,
-              }
+              id: seg.id,
+              speaker: `${targetWitness.shortName} • ${targetWitness.relationship}`,
+              text: seg.text,
+              audioAssetPath: targetWitness.voiceRecording.assetPath,
+              startTimeSec: seg.startTimeSec,
+              endTimeSec: seg.endTimeSec,
+              fallbackDurationSec: seg.endTimeSec - seg.startTimeSec,
+            }
         );
       } else {
         setStoryCaptionCue(null);
@@ -361,7 +370,7 @@ export const AdventureGamePage: React.FC = () => {
     if (gameState.chapter === 'investigation' && activeOverlay === 'colleague') {
       const hintCue: VoiceCaptionCue = {
         id: `room-hint-${Date.now()}`,
-        speaker: 'Mystery Man',
+        speaker: 'Partner',
         text: `Talk to all six witnesses (${gameState.interviewedWitnessIds.length}/6) and read the scrapbook, then connect clues on the corkboard.`,
         audioAssetPath: '',
         startTimeSec: 0,
@@ -381,22 +390,34 @@ export const AdventureGamePage: React.FC = () => {
       let elapsed = 0;
       let lastMs = performance.now();
       setStoryCaptionCue(COLLEAGUE_ALERT_CUES[0]);
+      hallwayVoicePlayer.syncCue('alert-01', isPaused);
       const id = window.setInterval(() => {
         const now = performance.now();
         const dt = Math.min(0.25, Math.max(0, (now - lastMs) / 1000));
         lastMs = now;
-        if (isPaused) return;
-        elapsed += dt;
-        const cue = resolveActiveNarrationCue(elapsed, COLLEAGUE_ALERT_CUES);
-        setStoryCaptionCue((prev) => (prev?.id === cue?.id ? prev : cue));
-        hallwayVoicePlayer.syncCue(cue?.id ?? null, false);
-        if (elapsed >= 5.5) {
-          setStoryCaptionCue(null);
-          setCarAngleIndex(0);
-          setGameState((prev) => transitionChapterSafely(prev, 'car_cutscene'));
-        }
-      }, 75);
-      return () => window.clearInterval(id);
+          if (isPausedRef.current) {
+            hallwayVoicePlayer.syncCue('alert-01', true);
+            return;
+          }
+          hallwayVoicePlayer.syncCue('alert-01', false);
+          const audioT =
+            hallwayVoicePlayer.getActiveCueId() === 'alert-01'
+              ? hallwayVoicePlayer.getCurrentTimeSec()
+              : null;
+          elapsed = audioT !== null ? Math.max(elapsed, audioT) : elapsed + dt;
+          const cue = resolveActiveNarrationCue(elapsed, COLLEAGUE_ALERT_CUES);
+          setStoryCaptionCue((prev) => (prev?.id === cue?.id ? prev : cue));
+            if (elapsed >= 5.7 || hallwayVoicePlayer.hasEnded('alert-01')) {
+              hallwayVoicePlayer.stop();
+              setStoryCaptionCue(null);
+              setCarAngleIndex(0);
+              setGameState((prev) => transitionChapterSafely(prev, 'car_cutscene'));
+            }
+          }, 75);
+      return () => {
+        window.clearInterval(id);
+        hallwayVoicePlayer.stop();
+      };
     }
 
     // 4. Car Journey Cutscene — captions + camera cuts ONLY (no dialog box / Next button)
@@ -404,25 +425,37 @@ export const AdventureGamePage: React.FC = () => {
       let elapsed = 0;
       let lastMs = performance.now();
       setStoryCaptionCue(CAR_JOURNEY_CUES[0]);
+      hallwayVoicePlayer.syncCue('car-scene', isPaused);
       const id = window.setInterval(() => {
         const now = performance.now();
         const dt = Math.min(0.25, Math.max(0, (now - lastMs) / 1000));
         lastMs = now;
-        if (isPaused) return;
-        elapsed += dt;
-        const cue = resolveActiveNarrationCue(elapsed, CAR_JOURNEY_CUES);
-        setStoryCaptionCue((prev) => (prev?.id === cue?.id ? prev : cue));
-        if (cue) {
-          const idx = CAR_JOURNEY_CUES.findIndex((c) => c.id === cue.id);
-          if (idx >= 0) setCarAngleIndex(idx);
-        }
-        hallwayVoicePlayer.syncCue(cue?.id ?? null, false);
-        if (elapsed >= 17.2) {
-          setStoryCaptionCue(null);
-          setGameState((prev) => transitionChapterSafely(prev, 'identity_reveal'));
-        }
-      }, 75);
-      return () => window.clearInterval(id);
+          if (isPausedRef.current) {
+            hallwayVoicePlayer.syncCue('car-scene', true);
+            return;
+          }
+          hallwayVoicePlayer.syncCue('car-scene', false);
+          const audioT =
+            hallwayVoicePlayer.getActiveCueId() === 'car-scene'
+              ? hallwayVoicePlayer.getCurrentTimeSec()
+              : null;
+          elapsed = audioT !== null ? Math.max(elapsed, audioT) : elapsed + dt;
+          const cue = resolveActiveNarrationCue(elapsed, CAR_JOURNEY_CUES);
+          setStoryCaptionCue((prev) => (prev?.id === cue?.id ? prev : cue));
+          if (cue) {
+            const idx = CAR_JOURNEY_CUES.findIndex((c) => c.id === cue.id);
+            if (idx >= 0) setCarAngleIndex(idx);
+          }
+            if (elapsed >= 26.5 || hallwayVoicePlayer.hasEnded('car-scene')) {
+              hallwayVoicePlayer.stop();
+              setStoryCaptionCue(null);
+              setGameState((prev) => transitionChapterSafely(prev, 'identity_reveal'));
+            }
+          }, 75);
+      return () => {
+        window.clearInterval(id);
+        hallwayVoicePlayer.stop();
+      };
     }
 
     // 5. Identity Reveal Cutscene — cinematic captions -> scenic overlook exploration
@@ -430,42 +463,62 @@ export const AdventureGamePage: React.FC = () => {
       let elapsed = 0;
       let lastMs = performance.now();
       setStoryCaptionCue(IDENTITY_REVEAL_CUES[0]);
+      hallwayVoicePlayer.syncCue('reveal-scene', isPaused);
       const id = window.setInterval(() => {
         const now = performance.now();
         const dt = Math.min(0.25, Math.max(0, (now - lastMs) / 1000));
         lastMs = now;
-        if (isPaused) return;
-        elapsed += dt;
-        const cue = resolveActiveNarrationCue(elapsed, IDENTITY_REVEAL_CUES);
-        setStoryCaptionCue((prev) => (prev?.id === cue?.id ? prev : cue));
-        hallwayVoicePlayer.syncCue(cue?.id ?? null, false);
-        if (elapsed >= 16.4) {
-          setStoryCaptionCue(null);
-          setGameState((prev) => transitionChapterSafely(prev, 'overlook_explore'));
-        }
-      }, 75);
-      return () => window.clearInterval(id);
+          if (isPausedRef.current) {
+            hallwayVoicePlayer.syncCue('reveal-scene', true);
+            return;
+          }
+          hallwayVoicePlayer.syncCue('reveal-scene', false);
+          const audioT =
+            hallwayVoicePlayer.getActiveCueId() === 'reveal-scene'
+              ? hallwayVoicePlayer.getCurrentTimeSec()
+              : null;
+          elapsed = audioT !== null ? Math.max(elapsed, audioT) : elapsed + dt;
+          const cue = resolveActiveNarrationCue(elapsed, IDENTITY_REVEAL_CUES);
+          setStoryCaptionCue((prev) => (prev?.id === cue?.id ? prev : cue));
+            if (elapsed >= 22.6 || hallwayVoicePlayer.hasEnded('reveal-scene')) {
+              hallwayVoicePlayer.stop();
+              setStoryCaptionCue(null);
+              setGameState((prev) => transitionChapterSafely(prev, 'overlook_explore'));
+            }
+          }, 75);
+      return () => {
+        window.clearInterval(id);
+        hallwayVoicePlayer.stop();
+      };
     }
 
-    // 6. Respectful NO Ending -> direct transition to Friendship Club Celebration (NO dinner)
+    // 6. Proposal Kneeling ("Will you be my girlfriend?") voiceover (proposal-converted.mp3)
+    if (gameState.chapter === 'proposal' && proposalStep === 'kneeling' && gameState.notYetCount === 0) {
+      hallwayVoicePlayer.syncCue('proposal-ask', false);
+      return;
+    }
+
+    // 7. Respectful NO Ending -> direct transition to Friendship Club Celebration (NO dinner)
     if (gameState.chapter === 'proposal_declined_ending') {
       setStoryCaptionCue(PROPOSAL_DECLINED_CUE);
       hallwayVoicePlayer.syncCue(PROPOSAL_DECLINED_CUE.id, isPaused);
       const timer = window.setTimeout(() => {
+        hallwayVoicePlayer.stop();
         setStoryCaptionCue(null);
         setShowFinalLetter(false);
         setGameState((prev) => transitionChapterSafely(prev, 'club_celebration'));
-      }, 3600);
+      }, 4600);
       return () => window.clearTimeout(timer);
     }
 
     // 7. Romantic Date Scene auto-walk to candlelit seating
     if (gameState.chapter === 'date_scene' && dateStage === 'walking') {
       setStoryCaptionCue(DINNER_ARRIVE_CUE);
+      hallwayVoicePlayer.syncCue(DINNER_ARRIVE_CUE.id, isPaused);
       const timer = window.setTimeout(() => {
         setDateStage('sitting');
         setStoryCaptionCue(null);
-      }, 2500);
+      }, 7100);
       return () => window.clearTimeout(timer);
     }
 
@@ -481,10 +534,11 @@ export const AdventureGamePage: React.FC = () => {
   }, [
     gameState.chapter,
     gameState.endingOutcome,
+    gameState.notYetCount,
     activeOverlay,
     selectedWitness,
-    isPaused,
     dateStage,
+    proposalStep,
   ]);
 
   // Camera focus override when inspecting stations or conversing with a witness
@@ -746,39 +800,46 @@ export const AdventureGamePage: React.FC = () => {
     soundFx.playCelebration();
     setProposalStep('accepted');
     setStoryCaptionCue(PROPOSAL_ACCEPTED_CUE);
+    hallwayVoicePlayer.syncCue(PROPOSAL_ACCEPTED_CUE.id, false);
     setGameState((prev) => ({
       ...prev,
       proposalOutcome: 'accepted',
       endingOutcome: 'yes',
     }));
     window.setTimeout(() => {
+      hallwayVoicePlayer.stop();
       setStoryCaptionCue(null);
       setDateStage('walking');
       setMomoTasted(false);
       setShowFinalLetter(false);
       setGameState((prev) => transitionChapterSafely(prev, 'date_scene'));
-    }, 2600);
+    }, 6500);
   };
 
   const handleProposalNotYet = () => {
     soundFx.playGentleError();
     const result = advanceNotYetResponse(gameState);
+    const pickupIndex = (result.nextState.currentPickupLineIndex ?? 0) + 1;
+    const pickupDurationsMs = [4800, 4600, 5400, 6800, 3400, 8200];
+    const durationMs = pickupDurationsMs[pickupIndex - 1] ?? 4800;
+    const pickupCueId = `pickup-${pickupIndex}`;
     setUseAltBouquet(result.useAltBouquet);
     setProposalStep('not_yet');
     setGameState(result.nextState);
+    hallwayVoicePlayer.syncCue(pickupCueId, false);
     setStoryCaptionCue({
-      id: `pickup-line-${result.nextState.currentPickupLineIndex}-${result.nextState.notYetCount}`,
-      speaker: 'Mystery Man',
+      id: `${pickupCueId}-${result.nextState.notYetCount}`,
+      speaker: 'Partner',
       text: result.line,
-      audioAssetPath: `/audio/proposal/pickup_${(result.nextState.currentPickupLineIndex ?? 0) + 1}.mp3`,
+      audioAssetPath: `/audio/colleague/notyet_${pickupIndex}.mp3`,
       startTimeSec: 0,
-      endTimeSec: 2.7,
-      fallbackDurationSec: 2.7,
+      endTimeSec: durationMs / 1000,
+      fallbackDurationSec: durationMs / 1000,
     });
     window.setTimeout(() => {
       setStoryCaptionCue(null);
       setProposalStep('kneeling');
-    }, 2700);
+    }, durationMs);
   };
 
   const handleProposalDecline = () => {
@@ -798,10 +859,11 @@ export const AdventureGamePage: React.FC = () => {
     soundFx.playInspect();
     setMomoTasted(true);
     setGameState((prev) => ({ ...prev, dinnerCompleted: true }));
+    hallwayVoicePlayer.syncCue(DINNER_MOMO_COMMENT_CUE.id, false);
     setStoryCaptionCue(DINNER_MOMO_COMMENT_CUE);
     window.setTimeout(() => {
       setStoryCaptionCue((cur) => (cur?.id === DINNER_MOMO_COMMENT_CUE.id ? null : cur));
-    }, 4000);
+    }, 5500);
   }, []);
 
   // Date Camera Snap
@@ -814,6 +876,9 @@ export const AdventureGamePage: React.FC = () => {
       dinnerCompleted: true,
       datePhotoTaken: true,
     }));
+    if (hallwayVoicePlayer.getActiveCueId() !== DINNER_MOMO_COMMENT_CUE.id) {
+      hallwayVoicePlayer.syncCue(DINNER_PHOTO_CUE.id, false);
+    }
     setStoryCaptionCue(DINNER_PHOTO_CUE);
     setTimeout(() => setCameraFlash(false), 320);
   };
@@ -867,10 +932,32 @@ export const AdventureGamePage: React.FC = () => {
     setClubDanceMove('dance_bounce');
   };
 
-  // Global Pause shortcut ('KeyP') when not in an overlay
+  // Return cleanly from NO club ending back to the proposal question
+  const handleReturnToProposalFromNoEnding = () => {
+    soundFx.playSunsetChord();
+    hallwayVoicePlayer.stop();
+    setStoryCaptionCue(null);
+    setShowFinalLetter(false);
+    setProposalStep('kneeling');
+    setGameState((prev) => ({
+      ...prev,
+      chapter: 'proposal',
+      proposalOutcome: 'pending',
+      endingOutcome: 'pending',
+      clubReached: false,
+      dinnerCompleted: false,
+      datePhotoTaken: false,
+    }));
+  };
+
+  // Global Pause shortcut ('KeyP') when not in an overlay or typing input
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.code === 'KeyP') {
+        const tag = (e.target as HTMLElement | null)?.tagName;
+        if (tag === 'INPUT' || tag === 'TEXTAREA' || activeOverlayRef.current !== 'none') {
+          return;
+        }
         setIsPaused((p) => !p);
       }
     };
@@ -1467,7 +1554,7 @@ export const AdventureGamePage: React.FC = () => {
           <div className="p-6 sm:p-7 rounded-3xl bg-[#fdfbf7]/95 backdrop-blur-md border-2 border-[#d4af37] shadow-2xl space-y-5 text-center">
             <div className="inline-flex items-center space-x-1.5 text-[11px] font-mono font-bold text-[#8b3a2b]">
               <Heart className="w-4 h-4 fill-[#c25e5e] text-[#c25e5e]" />
-              <span>MYSTERY MAN</span>
+              <span>PARTNER</span>
             </div>
 
             <p className="font-editorial text-2xl sm:text-3xl font-bold text-[#38261e]">
@@ -1542,126 +1629,140 @@ export const AdventureGamePage: React.FC = () => {
           PHASE 4 & 5: NIGHTCLUB CELEBRATION ACTION PILLS
       ========================================================= */}
       {gameState.chapter === 'club_celebration' && !showFinalLetter && (
-          <div className="fixed top-16 inset-x-4 z-30 flex flex-col sm:flex-row items-center justify-center gap-2.5 pointer-events-none">
-            <div className="flex flex-wrap items-center justify-center gap-1.5 px-3 py-1.5 rounded-full bg-[#150e2b]/85 backdrop-blur-md border border-[#b57bff]/45 shadow-lg pointer-events-auto">
-              <span className="text-[10px] font-mono font-bold text-[#c4b5fd] uppercase tracking-wider px-1.5">
-                DANCE:
-              </span>
-              {(
-                [
-                  { id: 'dance_bounce', label: 'Bounce' },
-                  { id: 'dance_hands_up', label: 'Hands Up' },
-                  { id: 'dance_spin', label: 'Spin' },
-                  { id: 'dance_happy', label: 'Happy Wave' },
-                ] as { id: AnimationState; label: string }[]
-              ).map((move) => {
-                const active = clubDanceMove === move.id;
-                return (
-                  <button
-                    key={move.id}
-                    type="button"
-                    onClick={() => {
-                      soundFx.playKeypress();
-                      setClubDanceMove(move.id);
-                    }}
-                    className={`px-2.5 py-1 rounded-full text-[11px] font-mono font-bold transition-all ${active
-                        ? 'bg-[#ff77c8] text-[#1d133b] shadow-sm'
-                        : 'bg-[#261a47] text-[#e9d5ff] hover:bg-[#372763]'
-                      }`}
-                  >
-                    {move.label}
-                  </button>
-                );
-              })}
-              <span className="hidden sm:inline text-[10px] font-mono text-[#9d8cc9] pl-1.5 border-l border-[#4c3880]">
-                WASD move
-              </span>
-            </div>
+        <div className="fixed top-16 inset-x-4 z-30 flex flex-col sm:flex-row items-center justify-center gap-2.5 pointer-events-none">
+          <div className="flex flex-wrap items-center justify-center gap-1.5 px-3 py-1.5 rounded-full bg-[#150e2b]/85 backdrop-blur-md border border-[#b57bff]/45 shadow-lg pointer-events-auto">
+            <span className="text-[10px] font-mono font-bold text-[#c4b5fd] uppercase tracking-wider px-1.5">
+              DANCE:
+            </span>
+            {(
+              [
+                { id: 'dance_bounce', label: 'Bounce' },
+                { id: 'dance_hands_up', label: 'Hands Up' },
+                { id: 'dance_twirl_follow', label: 'Spin' },
+                { id: 'dance_happy', label: 'Happy Wave' },
+              ] as { id: AnimationState; label: string }[]
+            ).map((move) => {
+              const active = clubDanceMove === move.id;
+              return (
+                <button
+                  key={move.id}
+                  type="button"
+                  onClick={() => {
+                    soundFx.playKeypress();
+                    setClubDanceMove(move.id);
+                  }}
+                  className={`px-2.5 py-1 rounded-full text-[11px] font-mono font-bold transition-all ${active
+                    ? 'bg-[#ff77c8] text-[#1d133b] shadow-sm'
+                    : 'bg-[#261a47] text-[#e9d5ff] hover:bg-[#372763]'
+                    }`}
+                >
+                  {move.label}
+                </button>
+              );
+            })}
+            <span className="hidden sm:inline text-[10px] font-mono text-[#9d8cc9] pl-1.5 border-l border-[#4c3880]">
+              WASD move
+            </span>
+          </div>
 
+          <button
+            type="button"
+            onClick={() => {
+              soundFx.playCelebration();
+              setShowFinalLetter(true);
+            }}
+            className="pointer-events-auto px-6 py-2.5 rounded-full bg-gradient-to-r from-[#ff77c8] via-[#b57bff] to-[#64d2ff] hover:brightness-110 text-[#1d133b] font-mono text-xs sm:text-sm font-black uppercase tracking-wider shadow-2xl flex items-center space-x-2"
+          >
+            <Sparkles className="w-4 h-4" />
+            <span>OPEN BIRTHDAY LETTER &amp; GALLERY</span>
+          </button>
+
+          {gameState.endingOutcome === 'no' && (
             <button
               type="button"
-              onClick={() => {
-                soundFx.playCelebration();
-                setShowFinalLetter(true);
-              }}
-              className="pointer-events-auto px-6 py-2.5 rounded-full bg-gradient-to-r from-[#ff77c8] via-[#b57bff] to-[#64d2ff] hover:brightness-110 text-[#1d133b] font-mono text-xs sm:text-sm font-black uppercase tracking-wider shadow-2xl flex items-center space-x-2"
+              onClick={handleReturnToProposalFromNoEnding}
+              className="pointer-events-auto px-5 py-2.5 rounded-full bg-[#fdfbf7]/95 hover:bg-[#fff0f3] border-2 border-[#d98a8c] text-[#8b3a2b] font-mono text-xs font-bold uppercase tracking-wider shadow-xl flex items-center space-x-1.5"
             >
-              <Sparkles className="w-4 h-4" />
-              <span>OPEN BIRTHDAY LETTER &amp; GALLERY</span>
+              <Heart className="w-3.5 h-3.5 fill-[#d98a8c] text-[#8b3a2b]" />
+              <span>BACK TO PROPOSAL</span>
             </button>
-          </div>
-      )}
-
-          {/* Final Birthday Letter & Gallery Modal */}
-          {showFinalLetter && (
-            <FinalBirthdayOverlay
-              acceptedProposal={gameState.proposalOutcome === 'accepted'}
-              datePhotoTaken={gameState.datePhotoTaken}
-              onClose={() => setShowFinalLetter(false)}
-              onReplay={handleRestartAdventure}
-            />
-          )}
-
-          {/* =========================================================
-          PAUSE / RESUME OVERLAY MODAL
-      ========================================================= */}
-          {isPaused && (
-            <div
-              className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#2d2016]/70 backdrop-blur-sm"
-              role="dialog"
-              aria-modal="true"
-              aria-label="Game Paused"
-            >
-              <div className="w-full max-w-md rounded-3xl bg-[#fdfbf7] border-2 border-[#c5a059] shadow-2xl p-6 sm:p-8 space-y-5">
-                <div className="flex items-center justify-between border-b border-[#e4d8c8] pb-3">
-                  <h2 className="font-editorial text-2xl font-bold text-[#38261e]">
-                    Investigation Paused
-                  </h2>
-                  <span className="px-2.5 py-0.5 rounded-full bg-[#fae8e6] text-[#8b3a2b] text-[10px] font-mono font-bold uppercase">
-                    {gameState.chapter.replace(/_/g, ' ')}
-                  </span>
-                </div>
-
-                <div className="p-4 rounded-2xl bg-[#f5ede2] border border-[#e4d8c8] space-y-2 text-xs font-mono text-[#38261e]">
-                  <div className="flex justify-between">
-                    <span>Witnesses Interviewed:</span>
-                    <span className="font-bold">{gameState.interviewedWitnessIds.length} / {WITNESS_NPCS.length}</span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span>Scrapbook Pages Read:</span>
-                    <span className="font-bold">{gameState.inspectedScrapbookPageIds.length} / {SCRAPBOOK_BOOK_PAGES.length}</span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span>Detective Crossword:</span>
-                    <span className="font-bold">
-                      {gameState.puzzleSolved ? 'Solved' : `${gameState.completedConnectionIds.length} / ${DETECTIVE_CROSSWORD.clues.length}`}{' '}
-                      {gameState.puzzleSolved && <CheckCircle2 className="w-3.5 h-3.5 text-[#4f772d] inline" />}
-                    </span>
-                  </div>
-                </div>
-
-                <AudioSettingsControl currentSceneId={currentMusicScene} compact />
-
-                <div className="space-y-2.5">
-                  <button
-                    type="button"
-                    onClick={() => setIsPaused(false)}
-                    className="w-full py-3 rounded-full bg-[#8b3a2b] hover:bg-[#722f22] text-[#faf6f0] font-mono text-xs font-bold uppercase tracking-wider"
-                  >
-                    RESUME ADVENTURE
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={handleRestartAdventure}
-                    className="w-full py-2.5 rounded-full bg-[#fae8e6] hover:bg-[#f2d0cc] border border-[#d99b9b] text-[#8b3a2b] font-mono text-xs font-bold"
-                  >
-                    RESTART FROM BEGINNING
-                  </button>
-                </div>
-              </div>
-            </div>
           )}
         </div>
-      );
+      )}
+
+      {/* Final Birthday Letter & Gallery Modal */}
+      {showFinalLetter && (
+        <FinalBirthdayOverlay
+          acceptedProposal={gameState.proposalOutcome === 'accepted'}
+          datePhotoTaken={gameState.datePhotoTaken}
+          onClose={() => setShowFinalLetter(false)}
+          onReplay={handleRestartAdventure}
+          onReturnToProposal={
+            gameState.endingOutcome === 'no' ? handleReturnToProposalFromNoEnding : undefined
+          }
+        />
+      )}
+
+      {/* =========================================================
+          PAUSE / RESUME OVERLAY MODAL
+      ========================================================= */}
+      {isPaused && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#2d2016]/70 backdrop-blur-sm"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Game Paused"
+        >
+          <div className="w-full max-w-md rounded-3xl bg-[#fdfbf7] border-2 border-[#c5a059] shadow-2xl p-6 sm:p-8 space-y-5">
+            <div className="flex items-center justify-between border-b border-[#e4d8c8] pb-3">
+              <h2 className="font-editorial text-2xl font-bold text-[#38261e]">
+                Investigation Paused
+              </h2>
+              <span className="px-2.5 py-0.5 rounded-full bg-[#fae8e6] text-[#8b3a2b] text-[10px] font-mono font-bold uppercase">
+                {gameState.chapter.replace(/_/g, ' ')}
+              </span>
+            </div>
+
+            <div className="p-4 rounded-2xl bg-[#f5ede2] border border-[#e4d8c8] space-y-2 text-xs font-mono text-[#38261e]">
+              <div className="flex justify-between">
+                <span>Witnesses Interviewed:</span>
+                <span className="font-bold">{gameState.interviewedWitnessIds.length} / {WITNESS_NPCS.length}</span>
+              </div>
+              <div className="flex justify-between">
+                <span>Scrapbook Pages Read:</span>
+                <span className="font-bold">{gameState.inspectedScrapbookPageIds.length} / {SCRAPBOOK_BOOK_PAGES.length}</span>
+              </div>
+              <div className="flex justify-between">
+                <span>Detective Crossword:</span>
+                <span className="font-bold">
+                  {gameState.puzzleSolved ? 'Solved' : `${gameState.completedConnectionIds.length} / ${DETECTIVE_CROSSWORD.clues.length}`}{' '}
+                  {gameState.puzzleSolved && <CheckCircle2 className="w-3.5 h-3.5 text-[#4f772d] inline" />}
+                </span>
+              </div>
+            </div>
+
+            <AudioSettingsControl currentSceneId={currentMusicScene} compact />
+
+            <div className="space-y-2.5">
+              <button
+                type="button"
+                onClick={() => setIsPaused(false)}
+                className="w-full py-3 rounded-full bg-[#8b3a2b] hover:bg-[#722f22] text-[#faf6f0] font-mono text-xs font-bold uppercase tracking-wider"
+              >
+                RESUME ADVENTURE
+              </button>
+
+              <button
+                type="button"
+                onClick={handleRestartAdventure}
+                className="w-full py-2.5 rounded-full bg-[#fae8e6] hover:bg-[#f2d0cc] border border-[#d99b9b] text-[#8b3a2b] font-mono text-xs font-bold"
+              >
+                RESTART FROM BEGINNING
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
 };

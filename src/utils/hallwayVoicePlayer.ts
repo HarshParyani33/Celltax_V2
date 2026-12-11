@@ -14,6 +14,7 @@ class HallwayVoicePlayer {
   private availableFiles: Partial<Record<string, string>> = {};
   private activeAudio: HTMLAudioElement | null = null;
   private activeCueId: string | null = null;
+  private endedCue = false;
   private unsubscribeAudioPrefs: (() => void) | null = null;
 
   constructor() {
@@ -45,6 +46,28 @@ class HallwayVoicePlayer {
     this.activeAudio.volume = Math.max(0, Math.min(1, soundFx.getSfxVolume()));
   }
 
+  public getActiveCueId(): string | null {
+    return this.activeCueId;
+  }
+
+  public hasEnded(cueId: string): boolean {
+    return (
+      this.activeCueId === cueId &&
+      (this.endedCue || Boolean(this.activeAudio?.ended))
+    );
+  }
+
+  public getCurrentTimeSec(): number | null {
+    if (!this.activeAudio) return null;
+    if (this.endedCue || this.activeAudio.ended) {
+      return Number.isFinite(this.activeAudio.duration)
+        ? this.activeAudio.duration
+        : this.activeAudio.currentTime || 0;
+    }
+    if (this.activeAudio.paused) return null;
+    return this.activeAudio.currentTime || 0;
+  }
+
   public syncCue(cueId: string | null, isPaused: boolean): void {
     if (isPaused) {
       if (this.activeAudio && !this.activeAudio.paused) {
@@ -53,29 +76,50 @@ class HallwayVoicePlayer {
       return;
     }
 
-    if (this.activeAudio && this.activeAudio.paused && this.activeCueId === cueId) {
+    if (
+      this.activeAudio &&
+      this.activeAudio.paused &&
+      !this.activeAudio.ended &&
+      !this.endedCue &&
+      this.activeCueId === cueId
+    ) {
       this.syncAudioPrefs();
-      this.activeAudio.play().catch(() => {});
+      this.activeAudio.play().catch(() => {
+        if (this.activeAudio) {
+          this.activeAudio.muted = true;
+          this.activeAudio.play().catch(() => {});
+        }
+      });
       return;
     }
 
     if (!cueId || cueId === this.activeCueId) return;
     this.stop();
     this.activeCueId = cueId;
+    this.endedCue = false;
 
     const registeredSrc = this.availableFiles[cueId];
     if (!registeredSrc || typeof Audio === 'undefined') return;
 
     const el = new Audio(registeredSrc);
     el.preload = 'auto';
+    el.onended = () => {
+      this.endedCue = true;
+    };
     this.activeAudio = el;
     this.syncAudioPrefs();
-    el.play().catch(() => {});
+    el.play().catch(() => {
+      // If unmuted autoplay is blocked before gesture, retry muted cleanly
+      el.muted = true;
+      el.play().catch(() => {});
+    });
   }
 
   public stop(): void {
     this.activeCueId = null;
+    this.endedCue = false;
     if (this.activeAudio) {
+      this.activeAudio.onended = null;
       this.activeAudio.pause();
       this.activeAudio.currentTime = 0;
       this.activeAudio = null;

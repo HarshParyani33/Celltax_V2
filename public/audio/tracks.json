@@ -1,14 +1,35 @@
 {
   "note": "Optional map of local royalty-free MP3/OGG soundtrack, voice narration, witness recordings, and evidence tape overrides.",
-  "availableTracks": {},
-  "availableVoiceNarration": {},
+  "availableTracks": {
+    "dinner_date": "/audio/bgm/10_dinner_date.mp3",
+    "club_disco": "/audio/bgm/12_club_disco.mp3"
+  },
+  "availableVoiceNarration": {
+    "hallway-scene": "/audio/colleague/hallway.mp3",
+    "alert-01": "/audio/colleague/crossword_solved.mp3",
+    "car-scene": "/audio/colleague/car_journey.mp3",
+    "reveal-scene": "/audio/colleague/scenic_overlook.mp3",
+    "proposal-ask": "/audio/colleague/proposal.mp3",
+    "pickup-1": "/audio/colleague/notyet_1.mp3",
+    "pickup-2": "/audio/colleague/notyet_2.mp3",
+    "pickup-3": "/audio/colleague/notyet_3.mp3",
+    "pickup-4": "/audio/colleague/notyet_4.mp3",
+    "pickup-5": "/audio/colleague/notyet_5.mp3",
+    "pickup-6": "/audio/colleague/notyet_6.mp3",
+    "proposal-yes": "/audio/colleague/yes.mp3",
+    "proposal-no": "/audio/colleague/no.mp3",
+    "dinner-arrive": "/audio/colleague/dinner.mp3",
+    "dinner-momo": "/audio/colleague/momos_and_picture.mp3",
+    "dinner-photo": "/audio/colleague/momos_and_picture.mp3"
+  },
   "availableWitnessAudio": {
     "witness-01": "/audio/witnesses/pragati.mp3",
     "witness-02": "/audio/witnesses/sakshi.mp3",
     "witness-03": "/audio/witnesses/nivedya.mp3",
     "witness-04": "/audio/witnesses/arti.mp3",
     "witness-05": "/audio/witnesses/mahi.mp3",
-    "witness-06": "/audio/witnesses/kasak.mp3"
+    "witness-06": "/audio/witnesses/kasak.mp3",
+    "file-07-unidentified": "/audio/evidence/file_07_unidentified.mp3"
   },
   "availableEvidenceAudio": {}
 }

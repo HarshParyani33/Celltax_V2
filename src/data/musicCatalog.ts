@@ -9,6 +9,7 @@ export type MusicSceneId =
   | 'identity_reveal'
   | 'proposal'
   | 'dinner_date'
+  | 'club_disco'
   | 'birthday_letter';
 
 export interface SceneMusicSelectionContext {
@@ -222,6 +223,22 @@ export const MUSIC_TRACK_CATALOG: Record<MusicSceneId, MusicTrackDefinition> = {
     melodyNotes: [659.25, 587.33, 523.25, 659.25, 783.99, 659.25, 587.33, 493.88],
     padWarmth: true,
     toneType: 'sine',
+  },
+  club_disco: {
+    id: 'club_disco',
+    title: "Let's Nacho — Club Floor",
+    mood: 'High-energy celebratory disco dance',
+    assetPath: '/audio/bgm/12_club_disco.mp3',
+    tempoMs: 420,
+    chords: [
+      [196.0, 246.94, 293.66, 392.0],
+      [220.0, 261.63, 329.63, 440.0],
+      [174.61, 220.0, 261.63, 349.23],
+      [196.0, 246.94, 293.66, 392.0],
+    ],
+    melodyNotes: [783.99, 880.0, 987.77, 880.0, 783.99, 659.25, 783.99, 987.77],
+    padWarmth: false,
+    toneType: 'triangle',
   },
   birthday_letter: {
     id: 'birthday_letter',

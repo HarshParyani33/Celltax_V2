@@ -17,6 +17,8 @@ export type AnimationState =
   | 'dance_freestyle'
   | 'dance_happy'
   | 'dance_partner'
+  | 'dance_twirl_lead'
+  | 'dance_twirl_follow'
   | 'dj_mix';
 
 export type HeldPropType = 'none' | 'bouquet' | 'alt_bouquet' | 'camera' | 'notepad' | 'momo';
@@ -85,6 +87,7 @@ export interface WitnessData {
   scrapbookConnectionTitle: string;
   associatedScrapbookPageId: string;
   associatedBoardCardId: string;
+  photoUrl?: string;
   position: [number, number, number];
   rotation: number;
   locationInRoom: string;
@@ -96,6 +99,7 @@ export interface ScrapbookPageEntry {
   chapterTitle: string;
   photoLabel: string;
   photoTint: string;
+  imageUrl?: string;
   captionPlaceholder: string;
   handwrittenNote: string;
   dateLabel: string;

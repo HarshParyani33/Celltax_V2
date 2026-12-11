@@ -26,11 +26,13 @@ export const ScrapbookOverlay: React.FC<ScrapbookOverlayProps> = ({
   const [pageIdx, setPageIdx] = useState(0);
   const [flipDirection, setFlipDirection] = useState<'next' | 'prev' | null>(null);
   const [isFlipping, setIsFlipping] = useState(false);
+  const [imgFailed, setImgFailed] = useState(false);
 
   const page = SCRAPBOOK_BOOK_PAGES[pageIdx];
 
   // Record current page & any clue on it as inspected
   useEffect(() => {
+    setImgFailed(false);
     if (page) {
       onInspectPage(page.id, page.revealsClueId);
     }
@@ -182,18 +184,29 @@ export const ScrapbookOverlay: React.FC<ScrapbookOverlayProps> = ({
                     {/* Decorative Washi Tape Strip */}
                     <div className="w-24 h-5 bg-[#d99b9b]/75 absolute -top-2.5 left-1/2 -translate-x-1/2 transform -rotate-2 rounded-xs" />
 
-                    {/* Photo Placeholder Area */}
+                    {/* Polaroid Photo Area */}
                     <div
-                      className="aspect-[4/3] w-full rounded flex flex-col items-center justify-center p-4 text-center border border-[#e4d8c8]"
+                      className="aspect-[4/3] w-full rounded flex flex-col items-center justify-center overflow-hidden text-center border border-[#e4d8c8]"
                       style={{ backgroundColor: page.photoTint }}
                     >
-                      <Camera className="w-10 h-10 text-[#38261e]/45 mb-2" />
-                      <div className="font-mono text-xs font-bold text-[#38261e]/80">
-                        {page.photoLabel}
-                      </div>
-                      <div className="text-[10px] font-sans text-[#38261e]/65 mt-1">
-                        Replace with personal photo when ready
-                      </div>
+                      {page.imageUrl && !imgFailed ? (
+                        <img
+                          src={page.imageUrl}
+                          alt={page.chapterTitle}
+                          onError={() => setImgFailed(true)}
+                          className="w-full h-full object-cover"
+                        />
+                      ) : (
+                        <div className="p-4 flex flex-col items-center justify-center">
+                          <Camera className="w-10 h-10 text-[#38261e]/45 mb-2" />
+                          <div className="font-mono text-xs font-bold text-[#38261e]/80">
+                            {page.photoLabel}
+                          </div>
+                          <div className="text-[10px] font-sans text-[#38261e]/65 mt-1">
+                            Add photo at {page.imageUrl ?? `/images/memories/${page.id}.jpeg`}
+                          </div>
+                        </div>
+                      )}
                     </div>
 
                     {/* Handwritten Caption Placeholder */}
